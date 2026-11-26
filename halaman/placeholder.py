@@ -33,6 +33,7 @@ from report_maker.lembar_kerja import (
     terapkan_pemetaan,
 )
 from report_maker.pdf import docx_ke_pdf, pdf_tersedia
+from report_maker.pemeriksaan import Hasil, kumpulkan_fakta, periksa_lembar_kerja, periksa_logika
 from report_maker.penyesuaian import (
     Usulan,
     daftar_paragraf,
@@ -87,6 +88,21 @@ def _sel_lembar_kerja(xlsx_bytes: bytes) -> dict[str, str]:
 @st.cache_data(show_spinner=False, max_entries=20)
 def _konteks(docx_bytes: bytes) -> dict[str, str]:
     return konteks_placeholder(docx_bytes)
+
+
+def _tampilkan_pemeriksaan(hasil: list[Hasil], kosong: str) -> None:
+    """Tampilkan hasil pemeriksaan: error merah, peringatan kuning, lolos hijau."""
+    if not any(h.tingkat != "ok" for h in hasil):
+        st.success(kosong + "".join(f"\n- {h.judul}" for h in hasil))
+        return
+    for h in hasil:
+        isi = h.judul + "".join(f"\n- {r}" for r in h.rincian)
+        {"error": st.error, "peringatan": st.warning}.get(h.tingkat, st.success)(isi)
+
+
+@st.cache_data(show_spinner=False, max_entries=10)
+def _periksa_lk(xlsx_bytes: bytes) -> list[Hasil]:
+    return periksa_lembar_kerja(xlsx_bytes)
 
 
 def _api_key_tersimpan() -> str:
@@ -244,6 +260,21 @@ for nama, isi in template_bytes.items():
 
 st.divider()
 st.subheader("② Periksa")
+
+try:
+    hasil_lk = _periksa_lk(excel_file.getvalue())
+except Exception as e:  # file rusak/terkunci: jangan hentikan alur utama
+    hasil_lk = [Hasil("error", f"Lembar kerja tidak bisa diperiksa: {e}")]
+ada_error_lk = any(h.tingkat == "error" for h in hasil_lk)
+with st.expander(
+    "Pemeriksaan lembar kerja — " + (
+        "✅ siap" if not hasil_lk else
+        f"{'❌' if ada_error_lk else '⚠️'} {len(hasil_lk)} hal perlu diperiksa"
+    ),
+    expanded=ada_error_lk,
+):
+    st.caption("Tanpa AI. Perbaiki di Excel, lalu upload ulang.")
+    _tampilkan_pemeriksaan(hasil_lk, "Tidak ada error rumus, isian 'xxx', nilai 0, atau tanggal yang tidak seragam.")
 
 # Peringatan dari sumber data (mis. sel kosong) — ditampilkan di Kelengkapan Data
 peringatan_data: dict[str, str] = {}
@@ -653,6 +684,18 @@ else:
 # ---------------------------------------------------------------------------
 st.divider()
 st.subheader("④ Unduh")
+
+# Kewajaran nilai: likuidasi vs pasar & tarif, komponen = total, urutan tanggal
+hasil_logika = periksa_logika(kumpulkan_fakta(data_isi))
+if hasil_logika:
+    jumlah_peringatan = sum(h.tingkat != "ok" for h in hasil_logika)
+    with st.expander(
+        "Pemeriksaan logika nilai — " + (
+            f"⚠️ {jumlah_peringatan} hal perlu diperiksa" if jumlah_peringatan else "✅ wajar"
+        ),
+        expanded=bool(jumlah_peringatan),
+    ):
+        _tampilkan_pemeriksaan(hasil_logika, "Semua pemeriksaan lolos:")
 
 ada_masalah = {nama: m for nama, m in masalah_per_file.items() if m}
 if ada_masalah:

@@ -22,7 +22,7 @@ from docx import Document
 from .ai import minta_json
 from .docx_engine import extract_text_from_docx, ikuti_kapitalisasi
 from .lembar_kerja import baca_sel, sel_ke_teks
-from .penyesuaian import Usulan
+from .penyesuaian import Usulan, terapkan_penyesuaian
 from .terbilang import (
     angka_ke_terbilang,
     angka_ke_terbilang_title,
@@ -472,3 +472,66 @@ def temuan_dari_dict(data: dict) -> tuple[list[Temuan], str]:
         for t in data["temuan"]
     ]
     return temuan, data["catatan"]
+
+
+# =============================================================================
+# Template induk: ganti data lama di template dengan placeholder
+# =============================================================================
+
+_AKHIRAN_BENTUK = {
+    "teks": "", "angka": "", "terbilang": "_kalimat_cap", "terbilang_judul": "_kalimat",
+}
+
+
+def nama_placeholder(nama_data: str) -> str:
+    """'Jenis dan nomor sertifikat (lengkap)' → 'jenis_dan_nomor_sertifikat_lengkap'."""
+    kunci = re.sub(r"[^0-9a-z]+", "_", nama_data.lower()).strip("_")
+    return (kunci[:40].rstrip("_") or "data")
+
+
+def buat_template_induk(
+    template_bytes: dict[str, bytes], temuan: list[Temuan]
+) -> tuple[dict[str, bytes], list[dict]]:
+    """
+    Dari template berisi data laporan lama, buat template induk berplaceholder:
+    setiap lokasi data yang ditemukan analisis diganti {{nama_data}}
+    (terbilang → {{nama_data_kalimat_cap}} / {{nama_data_kalimat}}, yang di
+    Mode placeholder otomatis dihitung dari angkanya).
+
+    Kembalikan ({nama file: docx}, kamus placeholder) — kamus berisi satu baris
+    per placeholder: nama data, kategori, contoh nilai lama, dan file-nya.
+    """
+    dipakai: dict[str, str] = {}          # kunci → nama data (agar unik)
+    perubahan: dict[str, list[Usulan]] = {}
+    kamus: dict[str, dict] = {}
+
+    for t in temuan:
+        if not t.kemunculan:
+            continue
+        dasar = nama_placeholder(t.nama)
+        kunci, n = dasar, 2
+        while kunci in dipakai and dipakai[kunci] != t.nama:
+            kunci, n = f"{dasar}_{n}", n + 1
+        dipakai[kunci] = t.nama
+        for m in t.kemunculan:
+            if "{{" in m.teks_lama:       # sudah placeholder: biarkan
+                continue
+            ph = kunci + _AKHIRAN_BENTUK.get(m.bentuk, "")
+            perubahan.setdefault(m.dokumen, []).append(
+                Usulan(m.paragraf, m.teks_lama, f"{{{{{ph}}}}}", t.nama, "", "")
+            )
+            baris = kamus.setdefault(ph, {
+                "placeholder": f"{{{{{ph}}}}}", "data": t.nama, "kategori": t.kategori,
+                "bentuk": m.bentuk, "contoh_nilai_lama": m.teks_lama, "dokumen": set(),
+            })
+            baris["dokumen"].add(m.dokumen)
+
+    hasil = {}
+    for nama, isi in template_bytes.items():
+        # Teks lama terpanjang diganti lebih dulu, agar "416" tidak memotong "416.000"
+        daftar = sorted(perubahan.get(nama, []), key=lambda u: -len(u.teks_lama))
+        hasil[nama] = terapkan_penyesuaian(isi, daftar)[0] if daftar else isi
+
+    for baris in kamus.values():
+        baris["dokumen"] = ", ".join(sorted(baris["dokumen"]))
+    return hasil, sorted(kamus.values(), key=lambda b: b["placeholder"].lower())

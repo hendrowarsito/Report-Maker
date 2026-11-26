@@ -237,3 +237,42 @@ def test_beberapa_sertifikat_pakai_yang_jelas_pertama():
            Kandidat("SHM 2.pdf", "hal. 1", "05379", True, "sertifikat"),
            Kandidat(LK, "B33", "05396", True, "lembar_kerja"))
     assert pilih_sumber(t) == ("SHM 2.pdf", "Sertifikat")
+
+
+def test_buat_template_induk_ganti_data_lama_dengan_placeholder():
+    from report_maker.analisis import buat_template_induk
+    from report_maker.docx_engine import bandingkan_format
+    from report_maker.penyesuaian import daftar_paragraf
+
+    src = _docx("Tanah seluas 416 m² senilai Rp 416.000.000,00 (EMPAT RATUS ENAM BELAS JUTA RUPIAH).")
+    temuan = [
+        Temuan("Luas tanah", kemunculan=[Kemunculan(0, "416", "angka", "Surat.docx")]),
+        Temuan("Nilai pasar", kemunculan=[
+            Kemunculan(0, "416.000.000,00", "angka", "Surat.docx"),
+            Kemunculan(0, "EMPAT RATUS ENAM BELAS JUTA RUPIAH", "terbilang", "Surat.docx"),
+        ]),
+        Temuan("Hanya pengecekan"),              # tanpa lokasi: tidak jadi placeholder
+    ]
+    induk, kamus = buat_template_induk({"Surat.docx": src, "Lain.docx": src}, temuan)
+    # "416" tidak memotong "416.000.000,00" karena teks terpanjang diganti dulu
+    assert daftar_paragraf(induk["Surat.docx"])[0] == (
+        "Tanah seluas {{luas_tanah}} m² senilai Rp {{nilai_pasar}} ({{nilai_pasar_kalimat_cap}})."
+    )
+    assert induk["Lain.docx"] == src
+    assert bandingkan_format(src, induk["Surat.docx"]) == []
+    assert [k["placeholder"] for k in kamus] == [
+        "{{luas_tanah}}", "{{nilai_pasar_kalimat_cap}}", "{{nilai_pasar}}",
+    ]
+
+
+def test_nama_placeholder_unik_dan_rapi():
+    from report_maker.analisis import buat_template_induk, nama_placeholder
+
+    assert nama_placeholder("Jenis dan nomor sertifikat (lengkap)") == "jenis_dan_nomor_sertifikat_lengkap"
+    assert nama_placeholder("Desa/Kelurahan") == "desa_kelurahan"
+    src = _docx("A x B y")
+    _, kamus = buat_template_induk({"a.docx": src}, [
+        Temuan("Data!", kemunculan=[Kemunculan(0, "x", "teks", "a.docx")]),
+        Temuan("Data?", kemunculan=[Kemunculan(0, "y", "teks", "a.docx")]),
+    ])
+    assert [k["placeholder"] for k in kamus] == ["{{data_2}}", "{{data}}"]

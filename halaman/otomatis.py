@@ -25,11 +25,13 @@ from report_maker.analisis import (
     LABEL_JENIS,
     Temuan,
     analisis_dokumen,
+    buat_template_induk,
     pilih_sumber,
     rencana_perubahan,
     tebak_jenis_sumber,
 )
 from report_maker.checks import check_value_consistency_table
+from report_maker.pemeriksaan import Hasil, kumpulkan_fakta, periksa_lembar_kerja, periksa_logika
 from report_maker.docx_engine import bandingkan_format, isi_dokumen
 from report_maker.pdf import docx_ke_pdf, pdf_tersedia
 from report_maker.penyesuaian import daftar_paragraf, terapkan_penyesuaian, validasi_usulan
@@ -81,6 +83,21 @@ def _api_key() -> str:
     )
 
 
+def _tampilkan_pemeriksaan(hasil: list[Hasil], kosong: str) -> None:
+    """Tampilkan hasil pemeriksaan: error merah, peringatan kuning, lolos hijau."""
+    if not any(h.tingkat != "ok" for h in hasil):
+        st.success(kosong + "".join(f"\n- {h.judul}" for h in hasil))
+        return
+    for h in hasil:
+        isi = h.judul + "".join(f"\n- {r}" for r in h.rincian)
+        {"error": st.error, "peringatan": st.warning}.get(h.tingkat, st.success)(isi)
+
+
+@st.cache_data(show_spinner=False, max_entries=10)
+def _periksa_lk(xlsx_bytes: bytes) -> list[Hasil]:
+    return periksa_lembar_kerja(xlsx_bytes)
+
+
 def _cocokkan_sumber(nama: str, daftar: list[str]) -> str:
     """Nama sumber dari Claude → nama file yang di-upload (abaikan huruf besar/kecil)."""
     if nama in daftar:
@@ -129,6 +146,22 @@ paragraf_per_file = {nama: _paragraf(isi) for nama, isi in template_bytes.items(
 sumber = [(f.name, f.getvalue()) for f in sumber_files]
 nama_sumber = [n for n, _ in sumber]
 ukuran_pdf_mb = sum(len(b) for n, b in sumber if n.lower().endswith(".pdf")) / 1_000_000
+
+if lembar_kerja:
+    try:
+        hasil_lk = _periksa_lk(lembar_kerja.getvalue())
+    except Exception as e:  # file rusak/terkunci: jangan hentikan alur utama
+        hasil_lk = [Hasil("error", f"Lembar kerja tidak bisa diperiksa: {e}")]
+    ada_error_lk = any(h.tingkat == "error" for h in hasil_lk)
+    with st.expander(
+        "Pemeriksaan lembar kerja — " + (
+            "✅ siap" if not hasil_lk else
+            f"{'❌' if ada_error_lk else '⚠️'} {len(hasil_lk)} hal perlu diperiksa"
+        ),
+        expanded=ada_error_lk,
+    ):
+        st.caption("Tanpa AI, tanpa biaya. Perbaiki di Excel dulu agar analisis tidak membaca data yang belum siap.")
+        _tampilkan_pemeriksaan(hasil_lk, "Tidak ada error rumus, isian 'xxx', nilai 0, atau tanggal yang tidak seragam.")
 
 # ---------------------------------------------------------------------------
 # ② Analisis
@@ -415,6 +448,26 @@ st.divider()
 st.subheader("④ Preview laporan")
 st.caption("Periksa tampilan akhir sebelum diunduh. Ubah pilihan di tabel ③ bila ada yang keliru — preview ikut diperbarui.")
 
+# Kewajaran nilai yang akan ditulis: likuidasi vs pasar, komponen = total, urutan tanggal
+# Data yang ditulis memakai pilihan di tabel; data "hanya pengecekan" (mis. tarif
+# likuidasi yang tidak ada di template) memakai sumber pilihan aturan
+fakta_laporan: dict[str, str] = {}
+for i, t in enumerate(temuan):
+    if i in nilai_dipakai:
+        fakta_laporan[t.nama] = nilai_dipakai[i]
+    elif not t.kemunculan and (sumber_aturan := pilih_sumber(t)[0]):
+        fakta_laporan[t.nama] = next(k.nilai for k in t.kandidat if k.sumber == sumber_aturan)
+hasil_logika = periksa_logika(kumpulkan_fakta(fakta_laporan))
+if hasil_logika:
+    jumlah_peringatan = sum(h.tingkat != "ok" for h in hasil_logika)
+    with st.expander(
+        "Pemeriksaan logika nilai — " + (
+            f"⚠️ {jumlah_peringatan} hal perlu diperiksa" if jumlah_peringatan else "✅ wajar"
+        ),
+        expanded=bool(jumlah_peringatan),
+    ):
+        _tampilkan_pemeriksaan(hasil_logika, "Semua pemeriksaan lolos:")
+
 dok = (
     st.selectbox("Dokumen", nama_template, key="preview_dokumen")
     if len(nama_template) > 1 else nama_template[0]
@@ -531,3 +584,42 @@ else:
                 f"{nama_hasil[nama]}.docx", data=isi, file_name=f"{nama_hasil[nama]}.docx",
                 mime=MIME_DOCX, key=f"unduh_{nama}",
             )
+
+# ---------------------------------------------------------------------------
+# Template induk — untuk laporan berikutnya
+# ---------------------------------------------------------------------------
+with st.expander("Buat template induk dari template ini (untuk laporan berikutnya)"):
+    st.caption(
+        "Data lama yang ditemukan analisis di template diganti placeholder bernama jelas, "
+        "mis. `{{luas_tanah}}`, `{{nilai_pasar}}`, `{{nilai_pasar_kalimat_cap}}` (terbilang "
+        "otomatis). Format template tetap utuh. Pakai template induk ini untuk laporan berikutnya "
+        "— di halaman ini analisis jadi lebih tepat, atau di **Mode placeholder** diisi langsung "
+        "dari lembar kerja tanpa AI (setelah pemetaan tersimpan)."
+    )
+    induk, kamus = buat_template_induk(template_bytes, temuan)
+    if not kamus:
+        st.info("Tidak ada data lama yang bisa diganti placeholder — template sudah berplaceholder.")
+    else:
+        rusak = {n: b for n, isi in induk.items() if (b := bandingkan_format(template_bytes[n], isi))}
+        if rusak:
+            st.error("Format template induk berubah — jangan dipakai: " + ", ".join(rusak))
+        else:
+            st.caption(f"✅ {len(kamus)} placeholder · format template utuh")
+        df_kamus = pd.DataFrame(kamus).rename(columns={
+            "placeholder": "Placeholder", "data": "Data", "kategori": "Kategori",
+            "bentuk": "Bentuk", "contoh_nilai_lama": "Nilai lama", "dokumen": "Dokumen",
+        })
+        st.dataframe(df_kamus, hide_index=True, width="stretch")
+        zip_induk = BytesIO()
+        with zipfile.ZipFile(zip_induk, "w", zipfile.ZIP_DEFLATED) as zipf:
+            for nama, isi in induk.items():
+                zipf.writestr(f"{Path(nama).stem.replace('_terisi', '')}_induk.docx", isi)
+            zipf.writestr("daftar_placeholder.csv", df_kamus.to_csv(index=False).encode("utf-8-sig"))
+        st.download_button(
+            f"Unduh template induk ({len(induk)} file + daftar placeholder, .zip)",
+            data=zip_induk.getvalue(),
+            file_name="Template_induk.zip",
+            mime="application/zip",
+            disabled=bool(rusak),
+        )
+

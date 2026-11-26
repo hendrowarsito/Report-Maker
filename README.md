@@ -82,6 +82,29 @@ Catatan:
 - Isi dokumen dikirim ke API Anthropic; pastikan sesuai kebijakan
   kerahasiaan data klien.
 
+### Pemeriksaan tanpa AI
+
+- **Pemeriksaan lembar kerja** — langsung setelah Excel di-upload (kedua
+  halaman), sebelum analisis berbayar:
+  error rumus (`#NAME?`, `#REF!`, …), rumus yang belum pernah dihitung
+  (buka di Excel, Ctrl+Alt+F9, simpan), nilai pasar/likuidasi yang masih 0,
+  isian sementara `xxx`, dan tanggal penilaian yang berbeda antar-sheet —
+  lengkap dengan lokasi selnya.
+- **Pemeriksaan logika nilai** — sebelum unduh: nilai likuidasi ≤ nilai
+  pasar dan = nilai pasar × (1 − tarif likuidasi), tanah + bangunan (+ sarana)
+  = total resume, total resume = nominal di surat (termasuk satuan Rp .000),
+  serta urutan tanggal proposal → inspeksi/penilaian → laporan.
+
+### Template induk
+
+Di langkah Unduh halaman ini, **Buat template induk** mengganti data lama
+yang ditemukan analisis dengan placeholder bernama jelas (`{{luas_tanah}}`,
+`{{nilai_pasar}}`, `{{nilai_pasar_kalimat_cap}}` untuk terbilang), tanpa
+memanggil AI lagi dan dengan format template tetap utuh (diverifikasi).
+Hasilnya .zip berisi template `_induk.docx` dan `daftar_placeholder.csv`.
+Pakai template induk untuk laporan berikutnya — analisis jadi lebih tepat,
+atau isi di Mode placeholder langsung dari lembar kerja.
+
 ## Mode placeholder (halaman kedua)
 
 Alur sebelumnya, untuk template berisi placeholder `{{...}}`: Upload →
@@ -225,6 +248,7 @@ report_maker/
   analisis.py              analisis template + sumber, cek konsistensi antarsumber
   pekerjaan.py             analisis di latar belakang + simpan hasil ke disk
   preview.py               gambar halaman dari PDF & daftar perubahan teks
+  pemeriksaan.py           pemeriksaan lembar kerja & logika nilai (tanpa AI)
   pdf.py                   konversi .docx → PDF lewat LibreOffice
 assets/logo_srr.png        logo di header dan ikon tab
 .streamlit/config.toml     tema warna SRR
