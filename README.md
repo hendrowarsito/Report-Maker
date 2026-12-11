@@ -105,6 +105,32 @@ Hasilnya .zip berisi template `_induk.docx` dan `daftar_placeholder.csv`.
 Pakai template induk untuk laporan berikutnya — analisis jadi lebih tepat,
 atau isi di Mode placeholder langsung dari lembar kerja.
 
+## Pustaka template (Fase 1)
+
+Halaman **Pustaka template** memakai dua file Excel di `pustaka/` yang dirawat
+tim QC tanpa mengubah kode (isi saat ini adalah contoh dengan data fiktif):
+
+- **`kamus_data.xlsx`** — satu daftar nama data baku untuk SEMUA template
+  (`nilai_pasar`, `pemegang_hak`, `luas_tanah`, …) beserta label, kelompok,
+  tipe, sumber utama, dan **nama lamanya** (`NP_nominal`, `atasnama_sert`, …).
+  Akhiran gaya dibuat otomatis: `_kapital`, `_judul`, `_kecil` (teks) dan
+  `_kalimat_cap`, `_kalimat`, `_format` (rupiah). Lihat sheet *Aturan nama*.
+- **`katalog_template.xlsx`** — satu baris per file template dengan kriteria
+  pemakaiannya (Klien, Tujuan, Dasar nilai, Jenis aset, Standar, Pendekatan;
+  `*` = semua, `a; b` = salah satu). Sheet *Pilihan* berisi isi dropdown,
+  sheet *Bagian laporan* urutan bab dan mana yang wajib.
+
+Di halaman ini:
+
+1. **Pilih template** — isi profil penugasan dari dropdown; aplikasi memilih
+   satu template per bagian laporan (yang *Aktif*, cocok, dan paling
+   spesifik — mis. surat khusus klien mengalahkan surat umum) dan menunjukkan
+   bagian wajib yang belum punya template.
+2. **Kamus data** — telusuri nama data baku per kelompok.
+3. **Periksa & migrasi template** — upload template lama untuk melihat
+   placeholder yang baku / bernama lama / tidak dikenal, lalu unduh versi
+   bernama baku (format diverifikasi utuh).
+
 ## Mode placeholder (halaman kedua)
 
 Alur sebelumnya, untuk template berisi placeholder `{{...}}`: Upload →
@@ -249,6 +275,9 @@ report_maker/
   pekerjaan.py             analisis di latar belakang + simpan hasil ke disk
   preview.py               gambar halaman dari PDF & daftar perubahan teks
   pemeriksaan.py           pemeriksaan lembar kerja & logika nilai (tanpa AI)
+  katalog.py               kamus data baku, katalog & pemilihan template (Fase 1)
+pustaka/                   kamus_data.xlsx, katalog_template.xlsx (contoh)
+halaman/pustaka.py         halaman Pustaka template
   pdf.py                   konversi .docx → PDF lewat LibreOffice
 assets/logo_srr.png        logo di header dan ikon tab
 .streamlit/config.toml     tema warna SRR

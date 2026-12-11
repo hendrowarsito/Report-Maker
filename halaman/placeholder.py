@@ -1,6 +1,7 @@
 """Mode placeholder: isi {{placeholder}} di template dari Excel (alur lama)."""
 import hashlib
 import os
+import re
 import zipfile
 from io import BytesIO
 
@@ -43,6 +44,7 @@ from report_maker.penyesuaian import (
     validasi_usulan,
 )
 from report_maker.terbilang import (
+    buat_turunan_gaya,
     format_nilai,
     generate_auto_terbilang,
     kunci_sumber,
@@ -446,7 +448,9 @@ else:
 
 # Buat terbilang otomatis dari akhiran nama placeholder
 auto_tb, peringatan_tb = generate_auto_terbilang(data_excel, set(placeholders_per_file))
-data_dict = {**data_excel, **auto_tb}
+# Gaya teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}
+gaya_tb = buat_turunan_gaya({**data_excel, **auto_tb}, set(placeholders_per_file))
+data_dict = {**data_excel, **auto_tb, **gaya_tb}
 
 # Peringatan sel/key berlaku juga untuk placeholder turunannya ({{X_TERBILANG}})
 for ph in placeholders_per_file:
@@ -463,6 +467,7 @@ asal_otomatis = {
     ph: kunci_sumber(d, data_excel)
     for ph in auto_tb if (d := pecah_turunan(ph)[0])
 }
+asal_otomatis.update({ph: re.sub(r"_(kapital|judul|kecil|cap)$", "", ph, flags=re.I) for ph in gaya_tb})
 check_df = build_placeholder_check(
     placeholders_per_file, data_excel, data_dict, peringatan_tb, asal_otomatis
 )

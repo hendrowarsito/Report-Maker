@@ -280,6 +280,37 @@ def pecah_turunan(ph: str):
     return None, None
 
 
+# Gaya penulisan teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}.
+# Akhiran lama "_cap" (mis. {{alamat_cap}}) tetap dikenali sebagai kapital.
+def _judul(teks: str) -> str:
+    """Huruf besar di awal kata tanpa merusak singkatan: 'PT JTrust tbk' → 'PT JTrust Tbk'."""
+    return " ".join(k[:1].upper() + k[1:] for k in teks.split(" "))
+
+
+_GAYA_TEKS = {"_kapital": str.upper, "_judul": _judul, "_kecil": str.lower, "_cap": str.upper}
+
+
+def buat_turunan_gaya(
+    data_dict: dict[str, str], placeholders: set[str]
+) -> dict[str, str]:
+    """
+    Isi placeholder bergaya dari kunci dasarnya bila Excel tidak mengisinya:
+    {{alamat_kapital}} = alamat KAPITAL, {{jenis_aset_judul}} = Judul, dst.
+    Terbilang (_kalimat_cap) tidak di sini — lihat generate_auto_terbilang.
+    """
+    tambahan: dict[str, str] = {}
+    for ph in placeholders:
+        if data_dict.get(ph) or ph.lower().endswith("_kalimat_cap"):
+            continue
+        for akhiran, fungsi in _GAYA_TEKS.items():
+            if ph.lower().endswith(akhiran) and len(ph) > len(akhiran):
+                dasar = ph[: -len(akhiran)]
+                if data_dict.get(dasar):
+                    tambahan[ph] = fungsi(data_dict[dasar])
+                break
+    return tambahan
+
+
 def generate_auto_terbilang(
     data_dict: dict[str, str], placeholders: set[str]
 ) -> tuple[dict[str, str], dict[str, str]]:

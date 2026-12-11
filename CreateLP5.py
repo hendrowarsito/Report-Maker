@@ -13,7 +13,7 @@ _FOLDER_PAKET = Path(__file__).parent / "report_maker"
 _URUTAN_MODUL = [
     "terbilang", "ai", "docx_engine", "checks", "pdf",
     "lembar_kerja", "penyesuaian", "analisis", "pekerjaan", "preview",
-    "pemeriksaan",
+    "pemeriksaan", "katalog",
 ]
 
 
@@ -58,6 +58,7 @@ halaman = st.navigation(
     [
         st.Page("halaman/otomatis.py", title="Laporan otomatis", default=True),
         st.Page("halaman/placeholder.py", title="Mode placeholder"),
+        st.Page("halaman/pustaka.py", title="Pustaka template"),
     ],
     position="top",
 )
