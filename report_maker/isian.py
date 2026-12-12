@@ -1,0 +1,344 @@
+"""
+Isian lembar kerja (tanpa AI):
+
+1. Data turunan otomatis — angka ribuan, rincian resume, jumlah sertifikat, dan
+   nilai bawaan lain dihitung dari data dasar agar tidak diketik dua kali.
+2. Pemeriksaan isian — sisa data contoh fiktif, isian penentu struktur laporan yang
+   tidak dikenali, angka yang tidak cocok, titik ganda, nomor sertifikat terpotong.
+3. Ringkasan bagian laporan yang muncul / tidak muncul untuk dikonfirmasi user.
+"""
+import re
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+
+import openpyxl
+
+from .kondisi import evaluasi
+from .pemeriksaan import Hasil
+from .terbilang import _terbilang_bilangan, format_nilai, format_ribuan, parse_angka
+
+# =============================================================================
+# 1. Data turunan otomatis
+# =============================================================================
+
+# (akhiran kunci, label resume, kunci luas) — np_tanah, nl_tanah, …
+KOMPONEN = [
+    ("tanah", "Tanah", "luas_tanah"),
+    ("bangunan", "Bangunan", "luas_bangunan"),
+    ("sarana", "Sarana Pelengkap Lainnya", None),
+    ("peralatan", "Mesin dan Peralatan", None),
+]
+
+
+@dataclass
+class Turunan:
+    nilai: str
+    asal: str          # keterangan untuk tabel Kelengkapan Data
+
+
+def _isi(data: dict, k: str) -> str:
+    return str(data.get(k, "") or "").strip()
+
+
+def _angka(data: dict, k: str) -> float | None:
+    return parse_angka(_isi(data, k)) if _isi(data, k) else None
+
+
+def bilangan_kurung(n: int) -> str:
+    """2 → '2 (dua)'."""
+    return f"{n} ({_terbilang_bilangan(n).lower()})"
+
+
+def _baris(teks: str) -> list[str]:
+    return [b for b in (x.strip() for x in teks.splitlines()) if b]
+
+
+def rapikan_isian(data: dict[str, str]) -> dict[str, Turunan]:
+    """
+    Isian yang ditulis dengan cara mudah diubah ke format template:
+    - batas_tanah "Sebelah utara : Rumah" → arah Tab : Tab batas (Tab tak bisa diketik di sel Excel)
+    - rincian_nilai dengan pemisah "|" → Tab
+    """
+    hasil: dict[str, Turunan] = {}
+    batas = _isi(data, "batas_tanah")
+    if batas and "\t" not in batas and ":" in batas:
+        baris = [re.sub(r"\s*:\s*", "\t:\t", b, count=1) for b in batas.splitlines()]
+        hasil["batas_tanah"] = Turunan("\n".join(baris), "dirapikan: ':' jadi kolom bertab")
+    rincian = _isi(data, "rincian_nilai")
+    if rincian and "|" in rincian:
+        baris = ["\t".join(s.strip() for s in b.split("|")) for b in rincian.splitlines()]
+        hasil["rincian_nilai"] = Turunan("\n".join(baris), "dirapikan: '|' jadi kolom bertab")
+    return hasil
+
+
+def diskon_pecahan(teks: str) -> float | None:
+    """'35%' / '35' / '0,35' → 0.35."""
+    a = parse_angka(teks) if teks else None
+    if a is None:
+        return None
+    return a / 100 if ("%" in teks or a >= 1) else a
+
+
+def lengkapi_otomatis(
+    data: dict[str, str], dibutuhkan: set[str], format_spi: bool = True,
+) -> dict[str, Turunan]:
+    """
+    Nilai untuk kunci yang dibutuhkan template tetapi kosong di data.
+    Nilai yang sudah diisi user tidak pernah ditimpa.
+    format_spi: resume bernomor dengan luas dan kolom likuidasi
+    ("1.<Tab>Tanah (72,00 m²)<Tab>NP<Tab>NL"); False = format POJK ("Tanah<Tab>NP").
+    """
+    d = dict(data)
+    hasil: dict[str, Turunan] = {}
+
+    def set_(k: str, nilai: str, asal: str) -> None:
+        if k in dibutuhkan and not _isi(d, k) and nilai:
+            d[k] = nilai
+            hasil[k] = Turunan(nilai, asal)
+
+    likuidasi = format_spi or "nilai_likuidasi" in dibutuhkan
+    diskon = diskon_pecahan(_isi(d, "diskon_likuidasi"))
+    komp = [(k, label, luas) for k, label, luas in KOMPONEN if _angka(d, f"np_{k}") is not None]
+    # Nilai likuidasi per komponen = nilai pasar × (1 − diskon), bila tidak diisi sendiri
+    nl_turunan = set()
+    if likuidasi and diskon is not None:
+        for k, _, _ in komp:
+            if _angka(d, f"nl_{k}") is None:
+                d[f"nl_{k}"] = str(round(_angka(d, f"np_{k}") * (1 - diskon)))
+                nl_turunan.add(k)
+
+    # Nilai total dari komponen (np_tanah + np_bangunan + …)
+    for awal, total in (("np", "nilai_pasar"), ("nl", "nilai_likuidasi")):
+        ada = [k for k, _, _ in KOMPONEN if _angka(d, f"{awal}_{k}") is not None]
+        if ada:
+            jumlah = sum(_angka(d, f"{awal}_{k}") for k in ada)
+            asal = "jumlah " + " + ".join(f"{awal}_{k}" for k in ada)
+            if awal == "nl" and nl_turunan:
+                asal += f" (nl = np × (1 − {_isi(d, 'diskon_likuidasi')}))"
+            set_(total, str(round(jumlah)), asal)
+    if diskon is not None and (n := _angka(d, "nilai_pasar")) is not None:
+        set_("nilai_likuidasi", str(round(n * (1 - diskon))),
+             f"nilai_pasar × (1 − {_isi(d, 'diskon_likuidasi')})")
+
+    # Angka ribuan untuk resume (Rp .000,00)
+    for total in ("nilai_pasar", "nilai_likuidasi"):
+        if (n := _angka(d, total)) is not None:
+            set_(f"{total}_ribuan", format_ribuan(round(n / 1000)), f"{total} ÷ 1.000")
+
+    # Rincian resume dari komponen
+    if komp:
+        def ribu(k: str) -> str:
+            v = _angka(d, k)
+            return format_ribuan(round(v / 1000)) if v is not None else "-"
+        baris = []
+        for i, (k, label, luas) in enumerate(komp, 1):
+            if format_spi:
+                teks = label + (f" ({_isi(d, luas)} m²)" if luas and _isi(d, luas) else "")
+                no = f"{i}." if len(komp) > 1 else "-"
+                baris.append("\t".join([no, teks, ribu(f"np_{k}"), ribu(f"nl_{k}")]))
+            else:
+                baris.append("\t".join([label, ribu(f"np_{k}")]))
+        set_("rincian_nilai", "\n".join(baris), "disusun dari np_/nl_ per komponen")
+
+    # Jumlah sertifikat & bidang dari daftar
+    if daftar := _baris(_isi(d, "daftar_sertifikat")):
+        set_("jumlah_sertifikat", bilangan_kurung(len(daftar)), "jumlah baris daftar_sertifikat")
+    elif _isi(d, "sertifikat"):
+        set_("jumlah_sertifikat", bilangan_kurung(1), "satu sertifikat")
+    set_("jumlah_bidang", _isi(d, "jumlah_sertifikat"), "sama dengan jumlah_sertifikat — isi bila berbeda")
+
+    set_("tanggal_inspeksi", _isi(d, "tanggal_penilaian"), "sama dengan tanggal_penilaian — isi bila berbeda")
+    # Laporan lelang: pemohon lelang (pemberi tugas) yang menguasai properti
+    if "debitur_nama" in dibutuhkan:
+        set_("pemilik_nama", _isi(d, "klien_nama"), "sama dengan klien_nama (pemohon lelang)")
+    return hasil
+
+
+# =============================================================================
+# 2. Pemeriksaan isian
+# =============================================================================
+
+KONDISI_BANGUNAN = {"sangat baik", "baik", "cukup", "sedang", "buruk", "sangat buruk"}
+_NO_SERTIFIKAT = re.compile(r"\b(SHM|SHGB|SHGU|SHP|SHMSRS|HGB|HGU|HM|HP)\s+No\.\s*(\d+)\b")
+# Kunci yang nilainya khas per penugasan: sama persis dengan nilai contoh = belum diganti
+KHAS_PENUGASAN = {
+    "nomor_laporan", "tanggal_laporan", "nomor_proposal", "tanggal_proposal", "tanggal_penilaian",
+    "tanggal_inspeksi", "form_order_nomor", "kurs_usd", "koordinat", "alamat", "rt_rw", "desa",
+    "nilai_pasar", "nilai_likuidasi", "nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai",
+    "luas_tanah", "luas_bangunan", "sertifikat", "daftar_sertifikat", "bukti_kepemilikan",
+    "debitur_nama", "pemilik_nama", "klien_nama", "penilai_publik_nama", "reviewer_nama",
+    "surveyor1_nama", "surveyor2_nama", "obyek_uraian",
+} | {f"{a}_{k}" for a in ("np", "nl") for k, _, _ in KOMPONEN}
+
+
+def nilai_contoh(folder: Path) -> dict[str, set[str]]:
+    """{kunci: nilai di semua 'Contoh lembar kerja *.xlsx'} — untuk mendeteksi contoh yang tertinggal."""
+    hasil: dict[str, set[str]] = {}
+    for f in sorted(folder.glob("Contoh lembar kerja*.xlsx")):
+        try:
+            wb = openpyxl.load_workbook(BytesIO(f.read_bytes()), read_only=True, data_only=True)
+        except Exception:
+            continue
+        for ws in wb.worksheets:
+            for baris in ws.iter_rows(min_row=2, max_col=2, values_only=True):
+                if len(baris) == 2 and baris[0] and baris[1] not in (None, ""):
+                    k = format_nilai(baris[0])
+                    hasil.setdefault(k, set()).add(format_nilai(baris[1], k).strip())
+    return hasil
+
+
+def kunci_diikuti_titik(teks_template: str) -> set[str]:
+    """Placeholder yang di template langsung diikuti satu titik: '{{bangunan1_kondisi}}.'
+    (garis titik-titik tanda tangan '{{reviewer_nama}}.....' tidak dihitung)."""
+    return set(re.findall(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}\.(?!\.)", teks_template))
+
+
+def _rincian_total(rincian: str) -> tuple[float, float | None] | None:
+    """Jumlah kolom nilai pasar (dan likuidasi) di rincian_nilai bertab; None bila tak terbaca."""
+    np_, nl, ada_nl = 0.0, 0.0, False
+    for b in _baris(rincian):
+        angka = [parse_angka(x) for x in b.split("\t")[1:]]
+        angka = [a for a in angka if a is not None]
+        if not angka:
+            return None
+        if len(angka) >= 2:
+            np_, nl, ada_nl = np_ + angka[-2], nl + angka[-1], True
+        else:
+            np_ += angka[-1]
+    return np_, (nl if ada_nl else None)
+
+
+def periksa_isian(
+    data: dict[str, str],
+    diisi_user: dict[str, str],
+    teks_template: str = "",
+    syarat_template: set[str] = frozenset(),
+    contoh: dict[str, set[str]] | None = None,
+) -> list[Hasil]:
+    """
+    data: data akhir (termasuk turunan otomatis); diisi_user: yang diketik di lembar kerja.
+    teks_template: teks gabungan template (untuk deteksi titik ganda).
+    syarat_template: syarat {{#jika}} di template (isian penentu yang relevan saja).
+    """
+    hasil: list[Hasil] = []
+    contoh = contoh or {}
+    syarat = {" ".join(s.split()) for s in syarat_template}
+
+    # -- Sisa data contoh fiktif ------------------------------------------------
+    sisa, mirip = [], []
+    for k, v in diisi_user.items():
+        v = str(v or "").strip()
+        if not v:
+            continue
+        if re.search(r"\bcontoh\b", v, re.I):
+            sisa.append(f"`{k}` = “{v[:60]}”")
+        elif k in KHAS_PENUGASAN and v in contoh.get(k, ()):
+            mirip.append(f"`{k}` = “{v[:60]}”")
+    if sisa:
+        hasil.append(Hasil("error", "Data contoh fiktif masih tertinggal (memuat kata 'Contoh') — "
+                           "ganti dengan data penugasan", sisa))
+    if mirip:
+        hasil.append(Hasil("peringatan", "Sama persis dengan contoh lembar kerja — pastikan sudah "
+                           "diganti dengan data penugasan", mirip))
+
+    # -- Isian penentu struktur laporan ----------------------------------------
+    saklar = []
+    pdk = _isi(data, "pendekatan_penilaian").lower()
+    if "pendekatan_penilaian ~ biaya" in syarat:
+        if pdk and "biaya" not in pdk and "pasar" not in pdk:
+            saklar.append(f"`pendekatan_penilaian` = “{pdk}” tidak memuat kata 'biaya' atau 'pasar' — "
+                          "uraian pendekatan tidak akan sesuai")
+        if pdk and "biaya" not in pdk and (_isi(data, "luas_bangunan") or _isi(data, "bangunan1_nama")):
+            saklar.append("Ada data bangunan, tetapi `pendekatan_penilaian` tanpa kata 'biaya' — laporan "
+                          "memakai uraian tanah saja (pendekatan pasar)")
+    hub = _isi(data, "pemilik_hubungan").lower()
+    if hub and "kuasa" not in hub and "milik" not in hub:
+        saklar.append(f"`pemilik_hubungan` = “{hub}” — gunakan 'yang dikuasai oleh' atau 'milik'")
+    if "luas_bangunan" in syarat and _isi(data, "bangunan1_nama") and not _isi(data, "luas_bangunan"):
+        saklar.append("`bangunan1_nama` terisi tetapi `luas_bangunan` kosong — uji HBU memakai kondisi "
+                      "tanah kosong (as is)")
+    for k, v in sorted(data.items()):
+        if re.fullmatch(r"(bangunan|sarana)\d+_kondisi", k) and _isi(data, k):
+            if _isi(data, k).rstrip(".").lower() not in KONDISI_BANGUNAN:
+                saklar.append(f"`{k}` = “{v}” — gunakan salah satu: Sangat baik, Baik, Cukup, Sedang, "
+                              "Buruk, Sangat buruk")
+    diskon = _isi(data, "diskon_likuidasi")
+    if diskon and "%" not in diskon and (a := parse_angka(diskon)) is not None and a < 1:
+        saklar.append(f"`diskon_likuidasi` = “{diskon}” — Excel mengubah persen menjadi pecahan; "
+                      f"tulis “{format_ribuan(a * 100)}%” (format sel Teks)")
+    if saklar:
+        hasil.append(Hasil("peringatan", "Isian yang mengatur isi laporan perlu dicek", saklar))
+
+    # -- Angka saling cocok -----------------------------------------------------
+    angka = []
+    for total in ("nilai_pasar", "nilai_likuidasi"):
+        n, r = _angka(data, total), _angka(data, f"{total}_ribuan")
+        if n is not None and r is not None and abs(r * 1000 - n) > 1000 and abs(r - n) > 1:
+            angka.append(f"`{total}_ribuan` = {format_ribuan(r)} tidak sama dengan `{total}` ÷ 1.000 "
+                         f"= {format_ribuan(round(n / 1000))}")
+    if rincian := _isi(data, "rincian_nilai"):
+        jumlah = _rincian_total(rincian)
+        for i, total in enumerate(("nilai_pasar", "nilai_likuidasi")):
+            n = _angka(data, total)
+            j = jumlah[i] if jumlah else None
+            if n is None or j is None:
+                continue
+            if abs(j * 1000 - n) > 1000 and abs(j - n) > 1:
+                angka.append(f"Jumlah kolom {total.replace('_', ' ')} di `rincian_nilai` = {format_ribuan(j)}, "
+                             f"tidak sama dengan `{total}` ({format_ribuan(n)})")
+    for awal, total in (("np", "nilai_pasar"), ("nl", "nilai_likuidasi")):
+        komp = [v for k, _, _ in KOMPONEN if (v := _angka(data, f"{awal}_{k}")) is not None]
+        n = _angka(diisi_user, total)
+        if komp and n is not None and abs(sum(komp) - n) > 1:
+            angka.append(f"Jumlah `{awal}_*` = {format_ribuan(sum(komp))}, tidak sama dengan `{total}` "
+                         f"({format_ribuan(n)})")
+    if angka:
+        hasil.append(Hasil("error", "Angka di lembar kerja tidak saling cocok", angka))
+
+    # -- Penulisan --------------------------------------------------------------
+    tulis = []
+    for k in sorted(kunci_diikuti_titik(teks_template)):
+        if _isi(diisi_user, k).endswith("."):
+            tulis.append(f"`{k}` diakhiri titik, padahal template sudah menambahkan titik — hasilnya '..'")
+    for k, v in sorted(diisi_user.items()):
+        pendek = [f"{jenis} No. {no}" for jenis, no in _NO_SERTIFIKAT.findall(str(v or "")) if len(no) < 5]
+        if pendek:
+            tulis.append(f"`{k}`: {', '.join(pendek[:3])}{' …' if len(pendek) > 3 else ''} — nomor sertifikat "
+                         "biasanya 5 digit (mis. No. 00003); angka nol di depan mungkin terhapus oleh Excel")
+    if tulis:
+        hasil.append(Hasil("peringatan", "Penulisan perlu dicek", tulis))
+    return hasil
+
+
+# =============================================================================
+# 3. Bagian laporan yang muncul / tidak muncul
+# =============================================================================
+
+BAGIAN = [
+    ("Nilai likuidasi (definisi, prosedur, kesimpulan, kolom resume)", "nilai_likuidasi"),
+    ("Pendekatan biaya (BPB, penyusutan, formula)", "pendekatan_penilaian ~ biaya"),
+    ("Pendekatan pasar", "pendekatan_penilaian ~ pasar"),
+    ("Uraian tanah (bab E)", "luas_tanah"),
+    ("Uraian bangunan", "bangunan1_nama"),
+    ("Sarana pelengkap", "sarana1_nama"),
+    ("Mesin dan peralatan", "rincian_peralatan"),
+    ("Asumsi khusus", "asumsi_khusus"),
+    ("Rujukan form order", "form_order_nomor"),
+    ("Eks debitur (sampul & surat)", "debitur_nama"),
+    ("Keterangan asal-usul agunan (teks bebas)", "keterangan_lelang"),
+    ("Kalimat baku asal-usul agunan", "kreditur_asal"),
+    ("Catatan legalitas", "catatan_legalitas"),
+    ("Perhitungan sesuai tata kota", "perhitungan_tata_kota"),
+    ("Keterbatasan inspeksi (teks sendiri)", "keterbatasan_inspeksi"),
+]
+
+
+def ringkas_bagian(data: dict[str, str], syarat_template: set[str]) -> tuple[list[str], list[str]]:
+    """(muncul, tidak muncul) untuk bagian penting yang syaratnya dipakai template."""
+    norm = {" ".join(s.split()) for s in syarat_template}
+    muncul, tidak = [], []
+    for label, syarat in BAGIAN:
+        if syarat in norm:
+            (muncul if evaluasi(syarat, data) else tidak).append(label)
+    return muncul, tidak

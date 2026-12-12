@@ -363,11 +363,65 @@ template agunan dan semua syarat di tabel atas berlaku. Bedanya:
 | `kreditur_asal`, `sertifikat_atas_nama`, `bukti_kepemilikan` | kalimat baku "Sesuai informasi dari … sebagai pemohon lelang, … merupakan agunan dari utang … kepada … yang kemudian dibeli oleh …" |
 | `keterangan_lelang` | teks bebas pengganti kalimat baku itu, mis. bila debitur maupun pemohon lelang bukan pemilik |
 
-`pemilik_nama` diisi sama dengan `klien_nama` (untuk sampul, baris Hal, dan
-footer). Contoh fiktifnya ada di `Contoh lembar kerja LP-SPI-Lelang.xlsx`:
+`pemilik_nama` otomatis sama dengan `klien_nama` bila dikosongkan (untuk
+sampul, baris Hal, dan footer). Contoh fiktifnya ada di `Contoh lembar kerja LP-SPI-Lelang.xlsx`:
 sheet *Laporan* (rumah tinggal), *Laporan tanah* (tanah saja, pendekatan pasar,
 keterangan bebas), dan *Laporan hotel* (beberapa sertifikat, keterbatasan
 inspeksi, sarana pelengkap).
+
+### Data yang dihitung otomatis
+
+Angka dan data turunan tidak perlu diketik dua kali. Bila kuncinya dipakai
+template tetapi kosong di lembar kerja, nilainya dihitung dari data dasar.
+Isian sendiri selalu diutamakan. Di Kelengkapan Data, sumbernya tertulis
+*Otomatis — …*.
+
+| Kunci | Dihitung dari |
+|---|---|
+| `nilai_pasar` | `np_tanah` + `np_bangunan` + `np_sarana` + `np_peralatan` (Rupiah penuh) |
+| `nilai_likuidasi` | jumlah `nl_*`. Bila `nl_*` kosong, dipakai nilai pasar × (1 − `diskon_likuidasi`) |
+| `nilai_pasar_ribuan`, `nilai_likuidasi_ribuan` | nilai ÷ 1.000 |
+| `rincian_nilai` | komponen `np_*`/`nl_*`. SPI: `1.⇥Tanah (72,00 m²)⇥68.040⇥44.226`, atau `-` di depan bila hanya satu komponen. POJK: `Tanah⇥123.456.000` |
+| `jumlah_sertifikat` | jumlah baris `daftar_sertifikat` (atau 1 bila hanya `sertifikat`) |
+| `jumlah_bidang` | `jumlah_sertifikat` |
+| `tanggal_inspeksi` | `tanggal_penilaian` |
+| `pemilik_nama` (lelang) | `klien_nama` |
+
+Tab tidak bisa diketik di sel Excel, jadi ada dua cara singkat:
+
+- `batas_tanah`: tulis `Sebelah utara : Rumah`, satu baris per arah.
+- `rincian_nilai` yang ditulis sendiri: pisahkan kolom dengan `|`.
+
+Keduanya diubah menjadi kolom bertab secara otomatis.
+
+### Pemeriksaan isian
+
+Di langkah ② Periksa, lembar kerja diperiksa tanpa AI:
+
+- **Data contoh tertinggal.** Nilai yang memuat kata "Contoh" ditandai merah.
+  Nilai yang sama persis dengan file *Contoh lembar kerja* (nomor laporan,
+  tanggal, nama penilai, luas, nilai, dan sebagainya) ditandai kuning.
+- **Isian yang mengatur isi laporan.** Yang diperiksa:
+  - `pendekatan_penilaian` tanpa kata "biaya" atau "pasar"
+  - data bangunan ada, tetapi pendekatannya tanpa "biaya"
+  - `bangunan1_nama` terisi, tetapi `luas_bangunan` kosong
+  - `pemilik_hubungan` selain "yang dikuasai oleh" atau "milik"
+  - kondisi bangunan atau sarana di luar Sangat baik, Baik, Cukup, Sedang, Buruk, Sangat buruk
+  - `diskon_likuidasi` yang diubah Excel menjadi pecahan (0,35)
+- **Angka yang tidak cocok.** Yang dibandingkan:
+  - `*_ribuan` dengan nilainya
+  - jumlah kolom `rincian_nilai` dengan nilai pasar dan nilai likuidasi
+  - jumlah `np_*` dengan `nilai_pasar`
+- **Penulisan.**
+  - Nilai yang diakhiri titik, padahal di template placeholdernya sudah diikuti titik. Hasilnya akan "..".
+  - Nomor sertifikat kurang dari 5 digit, karena angka nol di depan mungkin terhapus oleh Excel.
+
+**Bagian laporan** menampilkan bagian penting yang muncul dan yang tidak
+muncul, misalnya nilai likuidasi, pendekatan biaya, bangunan, sarana, asumsi
+khusus, dan eks debitur. Bagian yang tidak muncul harus dikonfirmasi lewat
+centang. Selama konfirmasi itu belum dicentang, atau masih ada data contoh dan
+angka yang tidak cocok, langkah ④ Unduh meminta konfirmasi *Saya sudah
+memeriksa dan tetap ingin mengunduh*.
 
 ## Mode placeholder (halaman kedua)
 
@@ -527,6 +581,7 @@ report_maker/
   tim.py                   master tim penilai & peran
   frasa.py                 pustaka frasa baku bersyarat
   kondisi.py               bagian bersyarat {{#jika …}} di template
+  isian.py                 data turunan otomatis, pemeriksaan isian, ringkasan bagian laporan
   pdf.py                   konversi .docx → PDF lewat LibreOffice
 pustaka/                   kamus_data.xlsx, katalog_template.xlsx, frasa.xlsx (contoh)
 halaman/pustaka.py         halaman Pustaka template

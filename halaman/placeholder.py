@@ -19,6 +19,14 @@ from report_maker.checks import (
     check_value_consistency_table,
     deteksi_baris_awal,
 )
+from report_maker.isian import (
+    KOMPONEN,
+    lengkapi_otomatis,
+    nilai_contoh,
+    periksa_isian,
+    rapikan_isian,
+    ringkas_bagian,
+)
 from report_maker.katalog import daftar_template_pustaka, muat_katalog
 from report_maker.docx_engine import (
     bandingkan_format,
@@ -132,6 +140,11 @@ def _periksa_lk(xlsx_bytes: bytes) -> list[Hasil]:
 
 FOLDER_TEMPLATE = Path(__file__).resolve().parent.parent / "pustaka" / "template"
 FILE_KATALOG = FOLDER_TEMPLATE.parent / "katalog_template.xlsx"
+
+
+@st.cache_data(show_spinner=False)
+def _nilai_contoh() -> dict[str, set[str]]:
+    return nilai_contoh(FOLDER_TEMPLATE)
 
 
 @st.cache_data(show_spinner=False)
@@ -567,6 +580,15 @@ isi_klien = {k: v for k, v in data_klien.items() if not data_excel.get(k)}
 isi_tim = {k: v for k, v in data_tim.items() if not data_excel.get(k)}
 data_sumber = {**data_excel, **isi_klien, **isi_tim}
 
+# Data turunan dihitung dari data dasar (hanya bila kosong): angka ribuan, rincian resume,
+# jumlah sertifikat, tanggal inspeksi, … — agar tidak diketik dua kali dan tidak bertentangan.
+data_sumber.update({k: t.nilai for k, t in rapikan_isian(data_sumber).items()})
+dibutuhkan = ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
+    d for ph in ph_efektif if (d := pecah_turunan(ph)[0])
+}
+isi_otomatis = lengkapi_otomatis(data_sumber, dibutuhkan, format_spi="nilai_likuidasi_ribuan" in dibutuhkan)
+data_sumber.update({k: t.nilai for k, t in isi_otomatis.items()})
+
 # Buat terbilang otomatis dari akhiran nama placeholder
 auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, ph_efektif)
 # Gaya teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}
@@ -609,7 +631,9 @@ dibuang = {ph: "Bagian bersyaratnya dibuang" for ph in ph_cek
 check_df = build_placeholder_check(
     ph_cek, data_excel, data_dict, peringatan_tb, asal_otomatis,
     sumber_lain={k: "Dari daftar proposal" for k in isi_klien}
-    | {k: "Dari master tim" for k in isi_tim} | hasil_frasa.keterangan | dibuang,
+    | {k: "Dari master tim" for k in isi_tim}
+    | {k: f"Otomatis — {t.asal}" for k, t in isi_otomatis.items()}
+    | hasil_frasa.keterangan | dibuang,
 )
 if galat_frasa:
     st.warning(galat_frasa)
@@ -650,9 +674,43 @@ if baris_kondisi or galat_kondisi:
         if baris_kondisi:
             st.dataframe(pd.DataFrame(baris_kondisi), hide_index=True, width="stretch")
 
+# -- Pemeriksaan isian: data contoh tertinggal, isian penentu, angka, penulisan --
+syarat_template = {kd.syarat for lap in kondisi_per_file.values() for kd in lap.kondisi}
+teks_template = "\n".join(t for isi in template_bytes.values() for t in _paragraf(isi).values())
+hasil_isian = periksa_isian(data_isi, data_excel, teks_template, syarat_template, _nilai_contoh())
+masalah_umum: list[str] = []
+jumlah_error_isian = sum(h.tingkat == "error" for h in hasil_isian)
+if hasil_isian:
+    with st.expander(
+        f"Pemeriksaan isian — ⚠️ {len(hasil_isian)} hal perlu diperiksa", expanded=True,
+    ):
+        _tampilkan_pemeriksaan(hasil_isian, "")
+    masalah_umum += [h.judul for h in hasil_isian if h.tingkat == "error"]
+else:
+    st.success("Pemeriksaan isian lolos: tidak ada data contoh tertinggal, angka saling cocok, "
+               "dan isian penentu laporan dikenali.")
+
+# -- Bagian laporan yang muncul / tidak muncul: dikonfirmasi user --
+bagian_muncul, bagian_tidak = ringkas_bagian(data_isi, syarat_template)
+if bagian_muncul or bagian_tidak:
+    with st.expander(
+        f"Bagian laporan — {len(bagian_muncul)} muncul, {len(bagian_tidak)} tidak muncul",
+        expanded=bool(bagian_tidak),
+    ):
+        k1, k2 = st.columns(2)
+        k1.markdown("**✅ Muncul**\n" + "".join(f"\n- {b}" for b in bagian_muncul))
+        k2.markdown("**✂️ Tidak muncul**\n" + "".join(f"\n- {b}" for b in bagian_tidak))
+        st.caption("Bagian muncul bila datanya terisi. Isi data yang bersangkutan bila sebuah "
+                   "bagian seharusnya ada.")
+        if bagian_tidak and not st.checkbox(
+            "Bagian yang tidak muncul memang tidak diperlukan untuk penugasan ini.",
+            key="konfirmasi_bagian",
+        ):
+            masalah_umum.append("bagian laporan yang tidak muncul belum dikonfirmasi (② Periksa)")
+
 dipakai = set(placeholders_per_file) | ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
     kunci_sumber(d, data_excel) for ph in ph_efektif if (d := pecah_turunan(ph)[0])
-}
+} | {f"{a}_{k}" for a in ("np", "nl") for k, _, _ in KOMPONEN} | {"diskon_likuidasi"}
 tidak_dipakai = sorted(set(data_excel) - dipakai)
 if tidak_dipakai:
     st.caption(
@@ -872,10 +930,11 @@ if hasil_logika:
         _tampilkan_pemeriksaan(hasil_logika, "Semua pemeriksaan lolos:")
 
 ada_masalah = {nama: m for nama, m in masalah_per_file.items() if m}
-if ada_masalah:
+if ada_masalah or masalah_umum:
     st.warning(
         "Masih ada yang perlu diperiksa:\n"
-        + "\n".join(f"- **{nama}**: {', '.join(m)}" for nama, m in ada_masalah.items())
+        + "".join(f"\n- {m}" for m in masalah_umum)
+        + "".join(f"\n- **{nama}**: {', '.join(m)}" for nama, m in ada_masalah.items())
     )
     boleh_unduh = st.checkbox("Saya sudah memeriksa dan tetap ingin mengunduh.")
 else:
