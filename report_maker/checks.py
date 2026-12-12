@@ -86,6 +86,13 @@ def check_value_consistency_table(text: str) -> pd.DataFrame:
 
 
 _POLA_KEY = re.compile(r"^[A-Za-z_][\w.-]*$")
+_JUDUL_KEY = {"key", "keys", "kunci", "placeholder", "nama data"}
+_JUDUL_NILAI = {"nilai", "value", "values", "isi", "data"}
+
+
+def adalah_judul_kolom(key: str, nilai: str) -> bool:
+    """Baris judul tabel key | nilai, mis. 'Key | Nilai' — bukan data."""
+    return str(key).strip().casefold() in _JUDUL_KEY and str(nilai).strip().casefold() in _JUDUL_NILAI | {""}
 
 
 def deteksi_baris_awal(
@@ -103,7 +110,8 @@ def deteksi_baris_awal(
     dikenal = placeholders | {pecah_turunan(ph)[0] for ph in placeholders}
     for i, key in enumerate(kolom_key):
         if key in dikenal:
-            while i > 0 and _POLA_KEY.match(kolom_key[i - 1]) and kolom_nilai[i - 1]:
+            while (i > 0 and _POLA_KEY.match(kolom_key[i - 1]) and kolom_nilai[i - 1]
+                   and not adalah_judul_kolom(kolom_key[i - 1], kolom_nilai[i - 1])):
                 i -= 1
             return i
     return 0

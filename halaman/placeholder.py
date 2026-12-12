@@ -15,6 +15,7 @@ from halaman.komponen_klien import daftar_klien, pilih_klien
 from halaman.komponen_tim import daftar_tim, pilih_tim
 from report_maker.ai import get_client, review_document_ai
 from report_maker.checks import (
+    adalah_judul_kolom,
     build_placeholder_check,
     check_value_consistency_table,
     deteksi_baris_awal,
@@ -545,7 +546,7 @@ else:
     data_excel = {}
     for _, row in df_editable.iterrows():
         key = format_nilai(row.iloc[0])
-        if key:
+        if key and not adalah_judul_kolom(key, format_nilai(row.iloc[1])):
             data_excel[key] = format_nilai(row.iloc[1], key)
 
 # -- Klien & proposal: hanya bila template memakai {{klien_*}} / {{nomor_proposal}} dst. --

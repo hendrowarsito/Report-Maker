@@ -1,4 +1,5 @@
 from report_maker.checks import (
+    adalah_judul_kolom,
     build_placeholder_check,
     check_value_consistency_table,
     deteksi_baris_awal,
@@ -47,6 +48,14 @@ def test_deteksi_baris_awal_lewati_kop():
     vals = ["", "", "KJPP SRR", "", "X-01", "200", "PT ABC"]
     # kode_internal tidak dipakai template tapi ikut karena tepat di atas data
     assert deteksi_baris_awal(keys, vals, {"NP_TERBILANG", "nama"}) == 4
+
+
+def test_deteksi_baris_awal_lewati_judul_kolom():
+    keys = ["Key", "nomor_laporan", "NP"]
+    vals = ["Nilai", "001/X", "200"]
+    assert deteksi_baris_awal(keys, vals, {"NP"}) == 1
+    assert adalah_judul_kolom("Key", "Nilai") and adalah_judul_kolom("kunci", "")
+    assert not adalah_judul_kolom("key_lokasi", "Nilai") and not adalah_judul_kolom("Key", "PT ABC")
 
 
 def test_deteksi_baris_awal_tanpa_key_dikenal():
