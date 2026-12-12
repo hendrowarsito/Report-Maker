@@ -17,13 +17,16 @@ def build_placeholder_check(
     data_final: dict[str, str],
     peringatan: dict[str, str],
     asal_otomatis: dict[str, str] | None = None,
+    sumber_lain: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     """
     Satu baris per placeholder di template, dengan nilai yang akan dipakai
     dan statusnya: dari Excel, dibuat otomatis, kosong, atau tidak ada.
     asal_otomatis: {placeholder turunan: key angka sumbernya} untuk keterangan.
+    sumber_lain: {placeholder: label sumber}, mis. "Dari daftar proposal".
     """
     asal_otomatis = asal_otomatis or {}
+    sumber_lain = sumber_lain or {}
     rows = []
     for ph in sorted(placeholders, key=str.lower):
         if ph in peringatan:
@@ -34,6 +37,8 @@ def build_placeholder_check(
             status = "⚠️ Nilai kosong"
         elif ph in asal_otomatis:
             status = f"✅ Otomatis dari {{{{{asal_otomatis[ph]}}}}}"
+        elif ph in sumber_lain:
+            status = f"✅ {sumber_lain[ph]}"
         elif ph in data_excel:
             status = "✅ Dari Excel"
         else:

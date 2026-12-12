@@ -9,6 +9,7 @@ import anthropic
 import pandas as pd
 import streamlit as st
 
+from halaman.komponen_klien import daftar_klien, pilih_klien
 from report_maker.ai import get_client, review_document_ai
 from report_maker.checks import (
     build_placeholder_check,
@@ -33,6 +34,7 @@ from report_maker.lembar_kerja import (
     petakan_dengan_ai,
     terapkan_pemetaan,
 )
+from report_maker.klien import KUNCI_KLIEN
 from report_maker.pdf import docx_ke_pdf, pdf_tersedia
 from report_maker.pemeriksaan import Hasil, kumpulkan_fakta, periksa_lembar_kerja, periksa_logika
 from report_maker.penyesuaian import (
@@ -52,6 +54,8 @@ from report_maker.terbilang import (
 )
 
 MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+# Akhiran gaya teks: {{klien_nama_kapital}} → kunci dasar klien_nama
+_GAYA = re.compile(r"_(kapital|judul|kecil|cap)$", re.I)
 
 # =============================================================================
 # Cache — dokumen hanya diproses ulang bila template, data, atau F&R berubah
@@ -446,15 +450,31 @@ else:
         if key:
             data_excel[key] = format_nilai(row.iloc[1], key)
 
+# -- Klien & proposal: hanya bila template memakai {{klien_*}} / {{nomor_proposal}} dst. --
+data_klien: dict[str, str] = {}
+if any(_GAYA.sub("", ph) in KUNCI_KLIEN for ph in placeholders_per_file):
+    st.markdown("**Klien & proposal**")
+    daftar, ket_daftar = daftar_klien()
+    if daftar:
+        _, data_klien = pilih_klien(daftar, "placeholder")
+    elif ket_daftar:
+        st.warning(ket_daftar)
+    else:
+        st.caption("Template memakai data klien. Muat daftar proposal di **Pustaka template → "
+                   "Data klien** agar klien dan proposal bisa dipilih dari dropdown.")
+# Nilai Excel yang terisi tetap diutamakan; daftar proposal mengisi yang kosong
+isi_klien = {k: v for k, v in data_klien.items() if not data_excel.get(k)}
+data_sumber = {**data_excel, **isi_klien}
+
 # Buat terbilang otomatis dari akhiran nama placeholder
-auto_tb, peringatan_tb = generate_auto_terbilang(data_excel, set(placeholders_per_file))
+auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, set(placeholders_per_file))
 # Gaya teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}
-gaya_tb = buat_turunan_gaya({**data_excel, **auto_tb}, set(placeholders_per_file))
-data_dict = {**data_excel, **auto_tb, **gaya_tb}
+gaya_tb = buat_turunan_gaya({**data_sumber, **auto_tb}, set(placeholders_per_file))
+data_dict = {**data_sumber, **auto_tb, **gaya_tb}
 
 # Peringatan sel/key berlaku juga untuk placeholder turunannya ({{X_TERBILANG}})
 for ph in placeholders_per_file:
-    sumber = kunci_sumber(d, data_excel) if (d := pecah_turunan(ph)[0]) else ph
+    sumber = kunci_sumber(d, data_sumber) if (d := pecah_turunan(ph)[0]) else ph
     if sumber in peringatan_data and ph not in peringatan_tb:
         peringatan_tb[ph] = peringatan_data[sumber]
 
@@ -464,12 +484,13 @@ st.markdown("**Kelengkapan Data**")
 data_isi = {k: v for k, v in data_dict.items() if v != ""}
 
 asal_otomatis = {
-    ph: kunci_sumber(d, data_excel)
+    ph: kunci_sumber(d, data_sumber)
     for ph in auto_tb if (d := pecah_turunan(ph)[0])
 }
-asal_otomatis.update({ph: re.sub(r"_(kapital|judul|kecil|cap)$", "", ph, flags=re.I) for ph in gaya_tb})
+asal_otomatis.update({ph: _GAYA.sub("", ph) for ph in gaya_tb})
 check_df = build_placeholder_check(
-    placeholders_per_file, data_excel, data_dict, peringatan_tb, asal_otomatis
+    placeholders_per_file, data_excel, data_dict, peringatan_tb, asal_otomatis,
+    sumber_lain={k: "Dari daftar proposal" for k in isi_klien},
 )
 if check_df.empty:
     st.info("Tidak ada placeholder {{...}} di template.")

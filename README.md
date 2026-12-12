@@ -130,6 +130,40 @@ Di halaman ini:
 3. **Periksa & migrasi template** — upload template lama untuk melihat
    placeholder yang baku / bernama lama / tidak dikenal, lalu unduh versi
    bernama baku (format diverifikasi utuh).
+4. **Data klien** — master klien yang disusun dari **daftar proposal**.
+
+### Data klien dari daftar proposal
+
+Master klien tidak diketik ulang. Aplikasi membaca daftar proposal dari salah
+satu sumber berikut:
+
+- **Google Sheet.** Tempel link sheet di tab *Data klien*. Untuk sumber tetap,
+  isi secret `DAFTAR_PROPOSAL_URL` di `.streamlit/secrets.toml` atau di
+  Secrets Streamlit Cloud. Sheet harus dibagikan *"Siapa saja yang memiliki
+  link"* (Viewer), atau dipublikasikan (*File → Bagikan → Publikasikan ke
+  web*, format CSV).
+- **File ekspor** (`.xlsx` / `.csv`) yang di-upload di tab yang sama.
+
+Kolom yang dibaca: `no_proposal`, `tanggal_proposal`, `pemberi_tugas`,
+`alamat_1`, `alamat_2`, `kota`, `kode_pos`, `up`, `penugasan`, `nama_file`,
+dan `pembuatan_file`. **Kolom fee diabaikan** dan tidak pernah ditampilkan.
+
+Aturan penyusunan:
+
+- Klien dikelompokkan menurut nama. Tanda baca dan kata `PT`, `Tbk`,
+  `Persero` tidak dihitung, sehingga "PT X (Persero) Tbk." sama dengan "PT X".
+- Singkatan klien diambil dari segmen ke-4 nomor proposal
+  (`YYMMDD.NNN/SRR-JK/SPN-A/`**`ABC`**`/XY`), yaitu yang paling sering dipakai.
+- Nomor proposal yang muncul berulang (revisi) dihitung sekali. Yang dipakai
+  adalah revisi terbaru.
+
+Di **Mode placeholder**, bila template memakai placeholder klien, muncul
+dropdown **Klien → Proposal**. Pilihan itu mengisi placeholder berikut:
+`klien_nama`, `klien_singkatan`, `klien_alamat` (`_1`, `_2`), `klien_kota`,
+`klien_kode_pos`, `klien_up`, `nomor_proposal`, `tanggal_proposal`, dan
+`penugasan_jasa`. Akhiran gaya seperti `{{klien_nama_kapital}}` juga ikut
+terisi. **Nilai di Excel tetap diutamakan**; daftar proposal hanya mengisi
+yang kosong.
 
 ## Mode placeholder (halaman kedua)
 

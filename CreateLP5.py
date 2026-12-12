@@ -13,7 +13,7 @@ _FOLDER_PAKET = Path(__file__).parent / "report_maker"
 _URUTAN_MODUL = [
     "terbilang", "ai", "docx_engine", "checks", "pdf",
     "lembar_kerja", "penyesuaian", "analisis", "pekerjaan", "preview",
-    "pemeriksaan", "katalog",
+    "pemeriksaan", "katalog", "klien",
 ]
 
 

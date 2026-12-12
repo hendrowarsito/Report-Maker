@@ -9,7 +9,16 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from halaman.komponen_klien import (
+    daftar_klien,
+    hapus_sumber,
+    pilih_klien,
+    simpan_sumber,
+    unduh,
+    url_tersimpan,
+)
 from report_maker.docx_engine import bandingkan_format, placeholders_dari_bytes
+from report_maker.klien import tabel_klien
 from report_maker.katalog import (
     KRITERIA,
     ganti_ke_nama_baku,
@@ -58,7 +67,9 @@ except Exception as e:  # format Excel salah: tampilkan, jangan hentikan aplikas
     st.error(f"Kamus/katalog tidak bisa dibaca: {e}")
     st.stop()
 
-tab_pilih, tab_kamus, tab_periksa = st.tabs(["Pilih template", "Kamus data", "Periksa & migrasi template"])
+tab_pilih, tab_klien, tab_kamus, tab_periksa = st.tabs(
+    ["Pilih template", "Data klien", "Kamus data", "Periksa & migrasi template"]
+)
 
 # ---------------------------------------------------------------------------
 # Pilih template dari profil penugasan
@@ -115,6 +126,75 @@ with tab_pilih:
             if lain:
                 st.markdown(f"**{p.bagian}**: " + ", ".join(
                     f"{t.kode} ({t.status}, spesifik {t.spesifik})" for t in lain))
+
+# ---------------------------------------------------------------------------
+# Data klien dari daftar proposal
+# ---------------------------------------------------------------------------
+with tab_klien:
+    st.caption(
+        "Nama, singkatan, alamat dan UP klien diambil dari daftar proposal, lalu mengisi "
+        "`{{klien_nama}}`, `{{klien_singkatan}}`, `{{klien_alamat}}`, `{{nomor_proposal}}`, dst. "
+        "di Mode placeholder. Kolom fee tidak dibaca."
+    )
+    with st.expander("Sumber daftar proposal", expanded=not url_tersimpan()):
+        url = st.text_input(
+            "Link Google Sheet",
+            value=url_tersimpan(),
+            placeholder="https://docs.google.com/spreadsheets/d/…",
+            help="Sheet harus bisa dibuka lewat link (Viewer). Simpan sebagai "
+                 "DAFTAR_PROPOSAL_URL di .streamlit/secrets.toml agar dimuat otomatis.",
+            key="url_daftar_proposal",
+        )
+        c1, c2 = st.columns(2)
+        if c1.button("Muat dari Google Sheet", disabled=not url, width="stretch"):
+            try:
+                unduh.clear()
+                simpan_sumber(unduh(url), "daftar.csv", "Google Sheet")
+            except Exception as e:
+                st.error(str(e))
+        up_daftar = c2.file_uploader(
+            "atau upload ekspor sheet (.xlsx / .csv)", type=["xlsx", "csv"], key="up_daftar"
+        )
+        # Simpan hanya saat file baru dipilih, agar "Lupakan sumber" tetap berlaku
+        if up_daftar is not None and st.session_state.get("_id_daftar") != up_daftar.file_id:
+            st.session_state["_id_daftar"] = up_daftar.file_id
+            simpan_sumber(up_daftar.getvalue(), up_daftar.name, f"File {up_daftar.name}")
+
+    daftar, keterangan = daftar_klien()
+    if daftar is None:
+        if keterangan:
+            st.error(keterangan)
+        else:
+            st.info("Belum ada daftar proposal. Muat dari Google Sheet atau upload ekspornya.")
+    else:
+        jumlah_prop = sum(len(k.proposal) for k in daftar)
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.success(f"{len(daftar)} klien, {jumlah_prop} nomor proposal — sumber: {keterangan}.")
+        if keterangan != "Google Sheet (secrets)" and c2.button("Lupakan sumber", width="stretch"):
+            hapus_sumber()
+            st.rerun()
+
+        cari = st.text_input("Cari klien", placeholder="nama atau singkatan", key="cari_klien")
+        df_klien = tabel_klien(daftar)
+        if cari:
+            df_klien = df_klien[
+                df_klien["klien_nama"].str.contains(cari, case=False, regex=False)
+                | df_klien["klien_singkatan"].str.contains(cari, case=False, regex=False)
+            ]
+        st.dataframe(df_klien, hide_index=True, width="stretch")
+
+        st.markdown("**Coba pilih klien**")
+        _, contoh = pilih_klien(daftar, "pustaka")
+        if contoh:
+            st.dataframe(
+                pd.DataFrame({"Placeholder": [f"{{{{{k}}}}}" for k in contoh], "Nilai": list(contoh.values())}),
+                hide_index=True,
+                width="stretch",
+            )
+
+        buf = BytesIO()
+        tabel_klien(daftar).to_excel(buf, index=False, sheet_name="Klien")
+        st.download_button("Unduh master klien (.xlsx)", buf.getvalue(), file_name="master_klien.xlsx")
 
 # ---------------------------------------------------------------------------
 # Kamus data
