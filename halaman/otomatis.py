@@ -10,6 +10,7 @@ Laporan otomatis — tanpa placeholder.
 """
 import hashlib
 import os
+import re
 import time
 import zipfile
 from collections import Counter
@@ -41,6 +42,8 @@ MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 ISI_MANUAL = "Isi manual"
 JANGAN_UBAH = "Jangan ubah"
 BATAS_PDF_MB = 30  # batas satu permintaan API 32 MB, sisakan ruang untuk teks
+JUMLAH_PH_MAKS = 3   # template dengan placeholder sebanyak ini diarahkan ke Mode placeholder
+_POLA_PH = re.compile(r"\{\{\s*[#/]?[A-Za-z_][^{}]*\}\}")
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -143,6 +146,24 @@ if len(set(nama_template)) < len(nama_template):
 
 template_bytes = {f.name: f.getvalue() for f in templates}
 paragraf_per_file = {nama: _paragraf(isi) for nama, isi in template_bytes.items()}
+
+# Template berplaceholder ({{…}}, {{#jika}}) butuh pengisian per key dan bagian bersyarat:
+# halaman ini hanya mengganti teks data objek, jadi penanda dan placeholder akan tertinggal.
+berplaceholder = {
+    nama: n for nama, paragraf in paragraf_per_file.items()
+    if (n := sum(len(_POLA_PH.findall(t)) for t in paragraf.values())) >= JUMLAH_PH_MAKS
+}
+if berplaceholder:
+    st.error(
+        "Template ini memakai placeholder `{{…}}` dan bagian bersyarat `{{#jika}}`: "
+        + ", ".join(f"**{n}** ({j} placeholder)" for n, j in berplaceholder.items())
+        + ". Laporan otomatis hanya mengganti data objek di laporan lama, jadi penanda, "
+        "placeholder, dan frasa akan tertinggal di hasil.\n\n"
+        "Gunakan **Siapkan lembar kerja**: Claude mengisi formulir dari dokumen yang sama, "
+        "lalu laporan dibuat di **Mode placeholder** dengan bagian bersyarat yang benar."
+    )
+    st.page_link("halaman/lembar.py", label="Buka Siapkan lembar kerja →", icon="📝")
+    st.stop()
 sumber = [(f.name, f.getvalue()) for f in sumber_files]
 nama_sumber = [n for n, _ in sumber]
 ukuran_pdf_mb = sum(len(b) for n, b in sumber if n.lower().endswith(".pdf")) / 1_000_000

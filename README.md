@@ -423,6 +423,12 @@ centang. Selama konfirmasi itu belum dicentang, atau masih ada data contoh dan
 angka yang tidak cocok, langkah ④ Unduh meminta konfirmasi *Saya sudah
 memeriksa dan tetap ingin mengunduh*.
 
+Template berplaceholder, misalnya template pustaka POJK, agunan, dan lelang,
+tidak bisa dipakai di Laporan otomatis. Halaman itu hanya mengganti data
+objek di laporan lama, jadi penanda `{{#jika}}`, placeholder, dan frasa akan
+tertinggal. Bila template yang di-upload memuat 3 placeholder atau lebih,
+analisis dihentikan dan muncul tautan ke **Siapkan lembar kerja**.
+
 ## Siapkan lembar kerja
 
 Halaman ini dipakai sebelum Mode placeholder.
