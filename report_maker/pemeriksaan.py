@@ -99,6 +99,14 @@ def periksa_lembar_kerja(xlsx_bytes: bytes) -> list[Hasil]:
             for cell in row:
                 if cell.value is not None:
                     grid.setdefault(cell.row, {})[cell.column] = cell.value
+        # Kolom contoh / petunjuk (mis. "Contoh isian" di formulir lembar kerja) bukan data
+        bukan_data = {
+            c for c, v in grid.get(1, {}).items()
+            if isinstance(v, str) and re.match(r"(contoh|petunjuk|catatan)", _norm(v))
+        }
+        for baris in grid.values():
+            for c in bukan_data:
+                baris.pop(c, None)
 
         for r, baris in grid.items():
             for c, v in baris.items():
@@ -114,14 +122,17 @@ def periksa_lembar_kerja(xlsx_bytes: bytes) -> list[Hasil]:
                     if _LABEL_NILAI_HASIL.search(_norm(label)):
                         nilai_nol.append(f"{ref} ({label})")
 
-            # Tanggal penilaian: sel bertanggal di kanan label "tanggal penilaian"
-            for c, v in baris.items():
+            # Tanggal penilaian: sel bertanggal pertama di kanan label "tanggal penilaian".
+            # Satu tanggal per baris: label kedua di baris yang sama (mis. key dan
+            # labelnya di formulir) tidak menambah tanggal lain.
+            for c in sorted(baris):
+                v = baris[c]
                 if isinstance(v, str) and _LABEL_TGL_PENILAIAN.search(_norm(v)):
-                    for c2 in sorted(k for k in baris if k > c):
-                        if (tgl := parse_tanggal(baris[c2])) is not None:
-                            ref = f"{ws.title}!{openpyxl.utils.get_column_letter(c2)}{r}"
-                            tgl_penilaian.setdefault(tgl, []).append(ref)
-                            break
+                    c2 = next((k for k in sorted(baris) if k > c and parse_tanggal(baris[k]) is not None), None)
+                    if c2 is not None:
+                        ref = f"{ws.title}!{openpyxl.utils.get_column_letter(c2)}{r}"
+                        tgl_penilaian.setdefault(parse_tanggal(baris[c2]), []).append(ref)
+                    break
 
         # Rumus tanpa nilai tersimpan: file belum pernah dihitung/simpan di Excel
         for row in ws_rumus.iter_rows():

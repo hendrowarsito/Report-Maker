@@ -112,3 +112,19 @@ def test_logika_menemukan_nilai_tidak_cocok():
 def test_likuidasi_lebih_besar_dari_pasar():
     hasil = periksa_logika({"nilai_pasar": "100", "nilai_likuidasi": "120"})
     assert hasil[0].judul == "Nilai likuidasi lebih besar dari nilai pasar"
+
+
+def test_formulir_kolom_contoh_tidak_diperiksa():
+    """Formulir lembar kerja: tanggal di kolom 'Contoh isian' bukan tanggal penilaian kedua."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Laporan"
+    ws.append(["Key", "Nilai", "Label", "Kelompok", "Status", "Contoh isian", "Petunjuk"])
+    ws.append(["tanggal_penilaian", "28 September 2026", "Tanggal penilaian", "Penugasan", "Wajib",
+               "1 Desember 2026", ""])
+    ws.append(["kode", "xxx", "Kode", "", "", "xxx", ""])
+    buf = BytesIO()
+    wb.save(buf)
+    judul = {h.judul: h for h in periksa_lembar_kerja(buf.getvalue())}
+    assert "Tanggal penilaian berbeda antar-sheet" not in judul
+    assert judul["1 isian masih 'xxx'"].rincian == ["Laporan!B3 (kode)"]
