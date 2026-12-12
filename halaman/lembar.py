@@ -40,17 +40,27 @@ BATAS_MB = 30   # satu permintaan API maksimal 32 MB
 
 
 @st.cache_data(show_spinner=False)
+def _katalog(isi: bytes):
+    return muat_katalog(isi)
+
+
 def _template_pustaka():
+    """Template baku di pustaka; daftar file dibaca ulang tiap rerun agar ikut perubahan repo."""
     try:
-        katalog = muat_katalog((FOLDER_PUSTAKA / "katalog_template.xlsx").read_bytes())
+        katalog = _katalog((FOLDER_PUSTAKA / "katalog_template.xlsx").read_bytes())
     except Exception:  # katalog rusak: tetap tampilkan file template
         katalog = None
     return daftar_template_pustaka(FOLDER_TEMPLATE, katalog)
 
 
 @st.cache_data(show_spinner=False)
+def _muat_kamus(isi: bytes):
+    return muat_kamus(isi)
+
+
 def _kamus():
-    return muat_kamus((FOLDER_PUSTAKA / "kamus_data.xlsx").read_bytes())
+    """Kamus dibaca ulang bila filenya berubah (cache berdasarkan isi file)."""
+    return _muat_kamus((FOLDER_PUSTAKA / "kamus_data.xlsx").read_bytes())
 
 
 @st.cache_data(show_spinner=False, max_entries=20)

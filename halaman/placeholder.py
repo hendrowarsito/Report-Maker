@@ -152,8 +152,15 @@ FILE_KATALOG = FOLDER_TEMPLATE.parent / "katalog_template.xlsx"
 
 
 @st.cache_data(show_spinner=False)
-def _nilai_contoh() -> dict[str, set[str]]:
+def _nilai_contoh_cache(tanda: tuple) -> dict[str, set[str]]:
     return nilai_contoh(FOLDER_TEMPLATE)
+
+
+def _nilai_contoh() -> dict[str, set[str]]:
+    """Nilai contoh lembar kerja; dibaca ulang bila file contoh bertambah atau berubah."""
+    tanda = tuple(sorted((f.name, f.stat().st_mtime_ns, f.stat().st_size)
+                         for f in FOLDER_TEMPLATE.glob("Contoh lembar kerja*.xlsx")))
+    return _nilai_contoh_cache(tanda)
 
 
 @st.cache_data(show_spinner=False)
