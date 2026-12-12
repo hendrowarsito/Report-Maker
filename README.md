@@ -307,6 +307,39 @@ dan peta. Tempatnya ditandai kotak kuning *[Tempel … di sini]*. Tinjauan
 ekonomi diambil dari `{{frasa_tinjauan_ekonomi}}` di `pustaka/frasa.xlsx`;
 perbarui setiap bulan.
 
+### Template laporan lengkap agunan (SPI)
+
+`pustaka/template/LP-SPI-Agunan.docx` adalah laporan penilaian properti untuk
+agunan/jaminan utang bank menurut KEPI & SPI. Isinya:
+
+- surat dengan 12 butir ruang lingkup
+- pernyataan penilai (10 butir) dan halaman tanda tangan
+- asumsi-asumsi dan kondisi pembatas (13 butir)
+- daftar isi dan resume dengan dua kolom (nilai pasar dan indikasi nilai likuidasi)
+- bab A–E dan lampiran
+
+| Data di lembar kerja | Akibatnya |
+|---|---|
+| `nilai_likuidasi` terisi | definisi, prosedur (waktu ekspos dan diskon), kotak kesimpulan kedua, dan kolom resume likuidasi muncul. Kosongkan untuk laporan nilai pasar saja. |
+| `asumsi_khusus` terisi (satu butir per baris) | judul menjadi *Asumsi dan Asumsi Khusus*; `asumsi_khusus_ringkas` ditambahkan di kalimat kesimpulan |
+| `pemilik_hubungan` = "yang dikuasai oleh" / "milik" | sampul, baris Hal, dan footer menyesuaikan (`frasa_judul_penilaian`) |
+| `form_order_nomor` terisi | "form order No. … tanggal … dan" di surat |
+| `pendekatan_penilaian` memuat "biaya" / "pasar" | uraian pendekatan, formula, dan prosedur |
+| `luas_tanah` terisi | bab E.1 Tanah dan "+ Nilai Pasar Tanah" di formula |
+| `bangunan1_nama` … `bangunan3_nama` | hingga 3 blok bangunan; baris spesifikasi yang kosong hilang |
+| `sarana1_nama` … `sarana4_nama` | hingga 4 sarana pelengkap (luas atau panjang efektif) |
+| `sertifikat` atau `daftar_sertifikat` | satu kalimat sertifikat, atau daftar a., b., … |
+| `perhitungan_tata_kota` terisi | paragraf dan tempat tabel perhitungan sesuai tata kota |
+
+Subbab bab E (E.1, E.2, …) dinomori otomatis. Jadi bila bagian bangunan
+hilang, sarana pelengkap otomatis menjadi E.2.
+
+Contoh pengisian ada di `pustaka/template/Contoh lembar kerja LP-SPI-Agunan.xlsx`,
+dengan data fiktif:
+
+- sheet *Laporan*: rumah tinggal dan kantor, dengan asumsi khusus
+- sheet *Laporan gudang*: gudang dengan dua bangunan dan tiga sarana pelengkap
+
 ## Mode placeholder (halaman kedua)
 
 Alur sebelumnya, untuk template berisi placeholder `{{...}}`: Upload →
