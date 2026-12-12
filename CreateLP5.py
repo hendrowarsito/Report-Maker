@@ -11,9 +11,9 @@ import streamlit as st
 _FOLDER_PAKET = Path(__file__).parent / "report_maker"
 # Urutan dependensi: modul yang diimpor modul lain dimuat ulang lebih dulu
 _URUTAN_MODUL = [
-    "terbilang", "ai", "docx_engine", "checks", "pdf",
+    "terbilang", "ai", "kondisi", "docx_engine", "checks", "pdf",
     "lembar_kerja", "penyesuaian", "analisis", "pekerjaan", "preview",
-    "pemeriksaan", "katalog", "klien",
+    "pemeriksaan", "katalog", "klien", "frasa", "tim",
 ]
 
 

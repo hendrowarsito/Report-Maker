@@ -1,0 +1,282 @@
+"""
+Bagian bersyarat di template Word.
+
+Blok (penanda berdiri sendiri di paragrafnya; boleh mengapit tabel):
+
+    {{#jika luas_bangunan}}
+    Paragraf tentang bangunan …
+    {{#lain}}
+    Objek berupa tanah kosong.
+    {{/jika}}
+
+Sebaris (dalam satu paragraf):
+
+    … sertifikat {{#jika jenis_hak = SHM}}hak milik{{#lain}}hak guna bangunan{{/jika}} …
+
+Bentuk syarat:
+    kunci              terisi (bukan kosong, "-", "tidak", atau angka nol)
+    kunci = a; b       sama dengan salah satu (huruf besar/kecil diabaikan)
+    kunci != a; b      tidak sama dengan semuanya
+    syarat & syarat    semua harus terpenuhi
+    {{#jika_tidak …}}  kebalikannya
+
+Kunci yang tidak ada di data dianggap kosong.
+"""
+import re
+from dataclasses import dataclass, field
+
+_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_W_T = f"{{{_W_NS}}}t"
+_W_P = f"{{{_W_NS}}}p"
+_W_PPR = f"{{{_W_NS}}}pPr"
+_W_SECTPR = f"{{{_W_NS}}}sectPr"
+_W_TC = f"{{{_W_NS}}}tc"
+
+_BUKA = r"\{\{\s*#(jika_tidak|jika)\s+([^{}]+?)\s*\}\}"
+_LAIN = r"\{\{\s*#lain\s*\}\}"
+_TUTUP = r"\{\{\s*/jika\s*\}\}"
+
+POLA_BUKA = re.compile(_BUKA)
+POLA_LAIN = re.compile(_LAIN)
+POLA_TUTUP = re.compile(_TUTUP)
+# Penanda apa pun — dipakai untuk mengenali "bukan placeholder data"
+POLA_PENANDA = re.compile(f"{_BUKA}|{_LAIN}|{_TUTUP}")
+POLA_SEBARIS = re.compile(
+    rf"{_BUKA}((?:(?!\{{\{{\s*[#/]).)*?)(?:{_LAIN}((?:(?!\{{\{{\s*[#/]).)*?))?{_TUTUP}",
+    re.S,
+)
+
+_NILAI_KOSONG = {"", "-", "–", "tidak", "tidak ada", "no", "false", "n/a", "na"}
+
+
+def adalah_penanda(nama: str) -> bool:
+    """Isi {{…}} yang merupakan penanda kondisi, bukan placeholder data."""
+    return nama.strip().startswith(("#", "/"))
+
+
+# =============================================================================
+# Evaluasi syarat
+# =============================================================================
+
+def _cari(data: dict, kunci: str) -> str:
+    if kunci in data:
+        return str(data[kunci] or "")
+    rendah = kunci.casefold()
+    for k, v in data.items():
+        if k.casefold() == rendah:
+            return str(v or "")
+    return ""
+
+
+def _normal(teks: str) -> str:
+    return re.sub(r"\s+", " ", str(teks)).strip().casefold()
+
+
+def terisi(nilai: str) -> bool:
+    """'' / '-' / 'tidak' / angka nol → False."""
+    n = _normal(nilai)
+    if n in _NILAI_KOSONG:
+        return False
+    angka = re.sub(r"^(rp\.?|usd|\$)\s*", "", n)
+    angka = re.sub(r"\s*(m2|m²|%)$", "", angka)
+    if re.fullmatch(r"[\d.,]+", angka):
+        try:
+            return float(angka.replace(".", "").replace(",", ".")) != 0
+        except ValueError:
+            return True
+    return True
+
+
+def kunci_syarat(syarat: str) -> list[str]:
+    """Nama data yang dipakai syarat: 'a = x & b' → ['a', 'b']."""
+    hasil = []
+    for bagian in syarat.split("&"):
+        k = re.split(r"!=|=", bagian, maxsplit=1)[0].strip()
+        if k and k not in hasil:
+            hasil.append(k)
+    return hasil
+
+
+def evaluasi(syarat: str, data: dict) -> bool:
+    syarat = syarat.strip()
+    if syarat in ("", "*"):
+        return True
+    for bagian in syarat.split("&"):
+        bagian = bagian.strip()
+        m = re.match(r"^(.+?)\s*(!=|=)\s*(.*)$", bagian)
+        if not m:
+            if not terisi(_cari(data, bagian)):
+                return False
+            continue
+        kunci, op, pilihan = m.groups()
+        nilai = _normal(_cari(data, kunci.strip()))
+        opsi = {_normal(x) for x in pilihan.split(";")}
+        sama = nilai in opsi
+        if (op == "=") != sama:
+            return False
+    return True
+
+
+# =============================================================================
+# Teks biasa (dipakai pustaka frasa)
+# =============================================================================
+
+def terapkan_sebaris(teks: str, data: dict) -> str:
+    """Selesaikan {{#jika …}}…{{#lain}}…{{/jika}} di dalam satu teks."""
+    def ganti(m: re.Match) -> str:
+        jenis, syarat, ya, tidak = m.groups()
+        hasil = evaluasi(syarat, data)
+        if jenis == "jika_tidak":
+            hasil = not hasil
+        return ya if hasil else (tidak or "")
+
+    for _ in range(50):
+        baru = POLA_SEBARIS.sub(ganti, teks)
+        if baru == teks:
+            break
+        teks = baru
+    return teks
+
+
+# =============================================================================
+# Dokumen Word
+# =============================================================================
+
+@dataclass
+class Kondisi:
+    syarat: str
+    jenis: str            # "blok" / "sebaris"
+    negasi: bool
+    hasil: bool | None = None   # None = belum dievaluasi
+
+    @property
+    def label(self) -> str:
+        return ("BUKAN " if self.negasi else "") + self.syarat
+
+
+@dataclass
+class LaporanKondisi:
+    kondisi: list[Kondisi] = field(default_factory=list)
+    galat: list[str] = field(default_factory=list)
+
+
+def _teks_p(p) -> str:
+    return "".join(t.text or "" for t in p.iter(_W_T))
+
+
+def _hapus(el) -> None:
+    """Buang elemen; paragraf berisi pemisah section hanya dikosongkan."""
+    if el.tag == _W_P and el.find(f"{_W_PPR}/{_W_SECTPR}") is not None:
+        for anak in list(el):
+            if anak.tag != _W_PPR:
+                el.remove(anak)
+        return
+    induk = el.getparent()
+    if induk is not None:
+        induk.remove(el)
+
+
+def _rapikan_sel(induk) -> None:
+    """Sel tabel wajib punya paragraf: tambahkan yang kosong bila habis."""
+    if induk is not None and induk.tag == _W_TC and induk.find(_W_P) is None:
+        induk.append(induk.makeelement(_W_P, {}))
+
+
+def _antara(awal, akhir) -> list:
+    hasil, el = [], awal.getnext()
+    while el is not None and el is not akhir:
+        hasil.append(el)
+        el = el.getnext()
+    return hasil
+
+
+def _proses_blok(root, data: dict | None, lap: LaporanKondisi) -> None:
+    tumpuk: list[dict] = []
+    for p in list(root.iter(_W_P)):
+        teks = _teks_p(p).strip()
+        if not teks or "{{" not in teks:
+            continue
+        if m := POLA_BUKA.fullmatch(teks):
+            tumpuk.append({"p": p, "jenis": m.group(1), "syarat": m.group(2), "lain": None})
+        elif POLA_LAIN.fullmatch(teks):
+            if not tumpuk:
+                lap.galat.append("{{#lain}} tanpa {{#jika …}} sebelumnya.")
+            elif tumpuk[-1]["lain"] is not None:
+                lap.galat.append(f"{{{{#lain}}}} ganda pada {{{{#jika {tumpuk[-1]['syarat']}}}}}.")
+            else:
+                tumpuk[-1]["lain"] = p
+        elif POLA_TUTUP.fullmatch(teks):
+            if not tumpuk:
+                lap.galat.append("{{/jika}} tanpa {{#jika …}} pembuka.")
+                continue
+            b = tumpuk.pop()
+            k = Kondisi(b["syarat"], "blok", b["jenis"] == "jika_tidak")
+            lap.kondisi.append(k)
+            induk = b["p"].getparent()
+            if p.getparent() is not induk or (b["lain"] is not None and b["lain"].getparent() is not induk):
+                lap.galat.append(
+                    f"{{{{#jika {b['syarat']}}}}} dan {{{{/jika}}}} harus berada di tingkat yang sama "
+                    "(sama-sama di badan dokumen, atau di sel tabel yang sama)."
+                )
+                continue
+            if data is None:
+                continue
+            k.hasil = evaluasi(b["syarat"], data) != k.negasi
+            if b["lain"] is not None:
+                ya, tidak = _antara(b["p"], b["lain"]), _antara(b["lain"], p)
+            else:
+                ya, tidak = _antara(b["p"], p), []
+            for el in (tidak if k.hasil else ya):
+                _hapus(el)
+            for penanda in (b["p"], b["lain"], p):
+                if penanda is not None:
+                    _hapus(penanda)
+            _rapikan_sel(induk)
+    for b in tumpuk:
+        lap.galat.append(f"{{{{#jika {b['syarat']}}}}} tidak ditutup dengan {{{{/jika}}}}.")
+
+
+def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti) -> None:
+    for para in paragraf:
+        teks = "".join(t.text or "" for t in para._element.iter(_W_T))
+        if "{{" not in teks:
+            continue
+        for _ in range(50):
+            m = POLA_SEBARIS.search(teks)
+            if not m:
+                break
+            jenis, syarat, ya, tidak = m.groups()
+            k = Kondisi(syarat, "sebaris", jenis == "jika_tidak")
+            lap.kondisi.append(k)
+            if data is None:
+                teks = teks[: m.start()] + teks[m.end():]
+                continue
+            k.hasil = evaluasi(syarat, data) != k.negasi
+            pengganti = ya if k.hasil else (tidak or "")
+            ganti(para, m.group(0), pengganti)
+            teks = "".join(t.text or "" for t in para._element.iter(_W_T))
+        # Penanda yang tersisa di paragraf berisi teks lain = tidak berpasangan
+        sisa = POLA_PENANDA.findall(teks)
+        if sisa and not POLA_PENANDA.fullmatch(teks.strip()):
+            lap.galat.append(
+                f"Penanda bersyarat tidak lengkap di paragraf: “{teks.strip()[:80]}”. "
+                "Penanda blok harus berdiri sendiri di paragrafnya; penanda sebaris harus "
+                "dibuka dan ditutup di paragraf yang sama."
+            )
+
+
+def terapkan_kondisi(doc, data: dict | None) -> LaporanKondisi:
+    """
+    Selesaikan semua bagian bersyarat di dokumen (badan, header, footer).
+    data=None: hanya pindai (daftar kondisi + galat), dokumen tidak diubah.
+    """
+    from .docx_engine import _replace_in_para_xml, iter_all_paragraphs, bagian_dokumen
+
+    lap = LaporanKondisi()
+    for root in bagian_dokumen(doc):
+        _proses_blok(root, data, lap)
+    if data is not None:
+        _proses_sebaris(iter_all_paragraphs(doc), data, lap, _replace_in_para_xml)
+    else:
+        _proses_sebaris(iter_all_paragraphs(doc), None, lap, None)
+    return lap

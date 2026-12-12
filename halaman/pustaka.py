@@ -9,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from halaman.komponen_tim import daftar_tim, hapus_tim, simpan_tim, unduh_tim, url_tim_tersimpan
+from halaman.komponen_frasa import FILE_FRASA, frasa_aktif, hapus_frasa_uji, simpan_frasa_uji
 from halaman.komponen_klien import (
     daftar_klien,
     hapus_sumber,
@@ -18,7 +20,9 @@ from halaman.komponen_klien import (
     url_tersimpan,
 )
 from report_maker.docx_engine import bandingkan_format, placeholders_dari_bytes
+from report_maker.frasa import isi_frasa, kebutuhan_frasa
 from report_maker.klien import tabel_klien
+from report_maker.tim import PERAN
 from report_maker.katalog import (
     KRITERIA,
     ganti_ke_nama_baku,
@@ -67,8 +71,8 @@ except Exception as e:  # format Excel salah: tampilkan, jangan hentikan aplikas
     st.error(f"Kamus/katalog tidak bisa dibaca: {e}")
     st.stop()
 
-tab_pilih, tab_klien, tab_kamus, tab_periksa = st.tabs(
-    ["Pilih template", "Data klien", "Kamus data", "Periksa & migrasi template"]
+tab_pilih, tab_klien, tab_tim, tab_frasa, tab_kamus, tab_periksa = st.tabs(
+    ["Pilih template", "Data klien", "Tim penilai", "Frasa", "Kamus data", "Periksa & migrasi template"]
 )
 
 # ---------------------------------------------------------------------------
@@ -195,6 +199,124 @@ with tab_klien:
         buf = BytesIO()
         tabel_klien(daftar).to_excel(buf, index=False, sheet_name="Klien")
         st.download_button("Unduh master klien (.xlsx)", buf.getvalue(), file_name="master_klien.xlsx")
+
+# ---------------------------------------------------------------------------
+# Master tim penilai
+# ---------------------------------------------------------------------------
+with tab_tim:
+    st.caption(
+        "Satu baris per orang: kolom **nama** (wajib), **inisial**, **mappi**, **rmk**, dan kolom "
+        "lain bila perlu (mis. jabatan, izin). Di Mode placeholder, anggota dipilih per peran — "
+        + ", ".join(f"{v} (`{{{{{k}_nama}}}}`)" for k, v in PERAN.items())
+        + " — dan setiap kolom menjadi `{{<peran>_<kolom>}}`. Penilai Publik disarankan dari "
+        "inisial di nomor proposal."
+    )
+    with st.expander("Sumber master tim", expanded=not url_tim_tersimpan()):
+        url_t = st.text_input(
+            "Link Google Sheet", value=url_tim_tersimpan(),
+            placeholder="https://docs.google.com/spreadsheets/d/…",
+            help="Sheet harus bisa dibuka lewat link (Viewer). Simpan sebagai DAFTAR_TIM_URL "
+                 "di .streamlit/secrets.toml agar dimuat otomatis.",
+            key="url_master_tim",
+        )
+        c1, c2 = st.columns(2)
+        if c1.button("Muat dari Google Sheet", disabled=not url_t, width="stretch", key="muat_tim"):
+            try:
+                unduh_tim.clear()
+                simpan_tim(unduh_tim(url_t), "tim.csv", "Google Sheet")
+            except Exception as e:
+                st.error(str(e))
+        up_tim = c2.file_uploader("atau upload file (.xlsx / .csv)", type=["xlsx", "csv"], key="up_tim")
+        if up_tim is not None and st.session_state.get("_id_tim") != up_tim.file_id:
+            st.session_state["_id_tim"] = up_tim.file_id
+            simpan_tim(up_tim.getvalue(), up_tim.name, f"File {up_tim.name}")
+        contoh = BytesIO()
+        pd.DataFrame([
+            {"nama": "Nama Penilai Contoh, MAPPI (Cert.)", "inisial": "XA", "jabatan": "Penilai Publik",
+             "mappi": "00-S-00000", "rmk": "RMK-0000.00000", "izin": "P-0.00.00000"},
+            {"nama": "Nama Surveyor Contoh", "inisial": "XB", "jabatan": "Surveyor",
+             "mappi": "00-T-00000", "rmk": "", "izin": ""},
+        ]).to_excel(contoh, index=False, sheet_name="Tim")
+        st.download_button("Unduh contoh format (.xlsx)", contoh.getvalue(), file_name="contoh_master_tim.xlsx")
+
+    tim, ket_tim = daftar_tim()
+    if tim is None:
+        (st.error if ket_tim else st.info)(ket_tim or "Belum ada master tim. Muat dari Google Sheet atau upload file.")
+    else:
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.success(f"{len(tim)} anggota — sumber: {ket_tim}.")
+        if ket_tim != "Google Sheet (secrets)" and c2.button("Lupakan sumber", width="stretch", key="lupa_tim"):
+            hapus_tim()
+            st.rerun()
+        st.dataframe(pd.DataFrame([a.data for a in tim]), hide_index=True, width="stretch")
+
+# ---------------------------------------------------------------------------
+# Frasa baku & bagian bersyarat
+# ---------------------------------------------------------------------------
+with tab_frasa:
+    st.caption(
+        "Kalimat baku yang dipakai banyak template, dirawat di `pustaka/frasa.xlsx`. Tulis "
+        "`{{frasa_objek}}` di template; aplikasi memilih baris pertama yang syaratnya terpenuhi "
+        "oleh data penugasan. Lihat sheet *Petunjuk* di file tersebut."
+    )
+    c1, c2, c3 = st.columns([2, 1, 1])
+    up_frasa = c1.file_uploader("Coba versi lain (.xlsx)", type=["xlsx"], key="up_frasa",
+                                help="Dipakai juga di Mode placeholder selama sesi ini.")
+    if up_frasa is not None and st.session_state.get("_id_frasa") != up_frasa.file_id:
+        st.session_state["_id_frasa"] = up_frasa.file_id
+        simpan_frasa_uji(up_frasa.name, up_frasa.getvalue())
+    c2.download_button("Unduh frasa bawaan", FILE_FRASA.read_bytes(), file_name="frasa.xlsx")
+    frasa, sumber_frasa, galat_frasa = frasa_aktif()
+    if galat_frasa:
+        st.warning(galat_frasa)
+    if "versi uji" in sumber_frasa and c3.button("Kembali ke bawaan"):
+        hapus_frasa_uji()
+        st.rerun()
+    st.success(f"{len(frasa)} kunci frasa, {sum(map(len, frasa.values()))} baris — {sumber_frasa}.")
+    st.dataframe(
+        pd.DataFrame([
+            {"Placeholder": f"{{{{{b.kunci}}}}}", "Syarat": b.syarat or "(bawaan)",
+             "Teks": b.teks or "(kosong)", "Catatan": b.catatan}
+            for baris in frasa.values() for b in baris
+        ]),
+        hide_index=True, width="stretch",
+    )
+
+    st.markdown("**Coba frasa**")
+    pilih_frasa = st.multiselect("Frasa", list(frasa), default=list(frasa)[:3], key="coba_frasa")
+    perlu = sorted(kebutuhan_frasa(frasa, set(pilih_frasa)))
+    if perlu:
+        st.caption("Isi data contoh — kosongkan untuk melihat kalimat bawaan.")
+        df_coba = st.data_editor(
+            pd.DataFrame({"Data": perlu, "Nilai": [""] * len(perlu)}),
+            hide_index=True, width="stretch", disabled=["Data"], key=f"coba_data_{'|'.join(perlu)}",
+        )
+        data_coba = {r["Data"]: str(r["Nilai"] or "").strip() for _, r in df_coba.iterrows()}
+        hasil = isi_frasa(frasa, set(pilih_frasa), {k: v for k, v in data_coba.items() if v})
+        for k in pilih_frasa:
+            if k in hasil.nilai:
+                st.markdown(f"`{{{{{k}}}}}` · {hasil.keterangan[k]}")
+                st.write(hasil.nilai[k] or "*(kosong)*")
+            else:
+                st.warning(f"`{{{{{k}}}}}`: tidak ada baris yang syaratnya terpenuhi.")
+
+    with st.expander("Bagian bersyarat di template Word"):
+        st.markdown(
+            "Paragraf, tabel, atau kata yang hanya muncul bila syaratnya terpenuhi:\n\n"
+            "| Di template | Arti |\n|---|---|\n"
+            "| `{{#jika luas_bangunan}}` … `{{/jika}}` | dipakai bila luas bangunan terisi dan bukan 0 |\n"
+            "| `{{#jika jenis_aset = ruko; rumah tinggal}}` | sama dengan salah satu |\n"
+            "| `{{#jika tujuan_penilaian != untuk kepentingan lelang}}` | tidak sama dengan |\n"
+            "| `{{#jika kreditur & nilai_likuidasi}}` | keduanya terisi |\n"
+            "| `{{#jika_tidak kreditur}}` | kebalikan |\n"
+            "| `{{#lain}}` | bagian pengganti bila syarat tidak terpenuhi |\n\n"
+            "- **Blok**: penanda ditulis di paragrafnya sendiri; semua paragraf dan tabel di "
+            "antaranya ikut dipakai atau dibuang. Boleh bersarang.\n"
+            "- **Sebaris**: dalam satu paragraf, mis. `hak {{#jika jenis_hak = SHM}}milik"
+            "{{#lain}}guna bangunan{{/jika}}`.\n"
+            "- Data yang tidak ada dianggap kosong. Hasil tiap syarat tampil di **Mode placeholder "
+            "→ Bagian bersyarat**, dan format dokumen tetap diverifikasi utuh."
+        )
 
 # ---------------------------------------------------------------------------
 # Kamus data

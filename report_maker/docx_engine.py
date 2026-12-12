@@ -9,6 +9,8 @@ from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.text.paragraph import Paragraph
 
+from .kondisi import LaporanKondisi, adalah_penanda, terapkan_kondisi
+
 
 # =============================================================================
 # Paragraph-level placeholder replacement — berbasis XML langsung
@@ -129,6 +131,15 @@ def _nomor_rid(rid: str) -> int:
     return int(re.sub(r"\D", "", rid) or 0)
 
 
+def bagian_dokumen(doc: Document):
+    """Elemen akar badan dokumen lalu setiap header/footer yang ada di file."""
+    yield doc.element.body
+    rels = sorted(doc.part.rels.values(), key=lambda r: _nomor_rid(r.rId))
+    for rel in rels:
+        if rel.reltype in (RT.HEADER, RT.FOOTER) and not rel.is_external:
+            yield rel.target_part.element
+
+
 def iter_all_paragraphs(doc: Document):
     """
     Semua paragraf dokumen: body (termasuk tabel tersarang dan kotak teks),
@@ -159,12 +170,16 @@ def replace_placeholders(doc: Document, data: dict) -> Document:
 _POLA_PLACEHOLDER = re.compile(r"\{\{([^{}]+)\}\}")
 
 
-def collect_placeholders(doc: Document) -> set[str]:
-    """Nama semua placeholder {{...}} di dokumen, termasuk header/footer."""
+def collect_placeholders(doc: Document, penanda: bool = False) -> set[str]:
+    """
+    Nama semua placeholder {{...}} di dokumen, termasuk header/footer.
+    Penanda bersyarat ({{#jika …}}, {{#lain}}, {{/jika}}) bukan placeholder data
+    dan hanya ikut bila penanda=True.
+    """
     nama: set[str] = set()
     for para in iter_all_paragraphs(doc):
         teks = "".join(t.text or "" for t in para._element.iter(_W_T))
-        nama.update(_POLA_PLACEHOLDER.findall(teks))
+        nama.update(n for n in _POLA_PLACEHOLDER.findall(teks) if penanda or not adalah_penanda(n))
     return nama
 
 
@@ -197,22 +212,47 @@ def placeholders_dari_bytes(docx_bytes: bytes) -> set[str]:
     return collect_placeholders(Document(BytesIO(docx_bytes)))
 
 
+def pindai_kondisi(docx_bytes: bytes) -> LaporanKondisi:
+    """Daftar bagian bersyarat di template dan kesalahan penulisannya (dokumen tidak diubah)."""
+    return terapkan_kondisi(Document(BytesIO(docx_bytes)), None)
+
+
+def template_setelah_kondisi(docx_bytes: bytes, data: dict[str, str]) -> bytes:
+    """
+    Template dengan bagian bersyarat sudah diselesaikan, placeholder belum diisi.
+    Pembanding untuk bandingkan_format: paragraf yang dibuang kondisi memang
+    sengaja hilang, selebihnya hanya isi teks yang boleh berubah.
+    """
+    doc = Document(BytesIO(docx_bytes))
+    if not collect_placeholders(doc, penanda=True) - collect_placeholders(doc):
+        return docx_bytes
+    terapkan_kondisi(doc, data)
+    out = BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
 def isi_dokumen(
     docx_bytes: bytes,
     data: dict[str, str],
     find_replace_pairs: list[tuple[str, str]] | tuple = (),
+    kondisi: bool = False,
 ) -> tuple[bytes, str, list[str]]:
     """
     Isi template dengan data lalu terapkan Find & Replace.
+    kondisi=True: selesaikan dulu bagian {{#jika …}}…{{/jika}} dengan data yang sama.
     Kembalikan (docx hasil, teks untuk preview/cek, placeholder yang tersisa).
+    Penanda bersyarat yang tidak terselesaikan ikut dilaporkan sebagai sisa.
     """
     doc = Document(BytesIO(docx_bytes))
+    if kondisi:
+        terapkan_kondisi(doc, data)
     replace_placeholders(doc, data)
     if find_replace_pairs:
         apply_find_replace(doc, list(find_replace_pairs))
     output = BytesIO()
     doc.save(output)
-    sisa = sorted(collect_placeholders(doc), key=str.lower)
+    sisa = sorted(collect_placeholders(doc, penanda=kondisi), key=str.lower)
     return output.getvalue(), extract_text_from_docx(doc), sisa
 
 
@@ -274,6 +314,8 @@ def konteks_placeholder(docx_bytes: bytes, lebar: int = 200) -> dict[str, str]:
     for para in iter_all_paragraphs(doc):
         teks = "".join(t.text or "" for t in para._element.iter(_W_T))
         for m in _POLA_PLACEHOLDER.finditer(teks):
+            if adalah_penanda(m.group(1)):
+                continue
             hasil.setdefault(
                 m.group(1), teks[max(0, m.start() - lebar): m.end() + lebar].strip()
             )

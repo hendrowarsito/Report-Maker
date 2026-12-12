@@ -33,6 +33,8 @@ def build_placeholder_check(
             status = f"⚠️ {peringatan[ph]}"
         elif ph not in data_final:
             status = "❌ Tidak ada di Excel"
+        elif ph in sumber_lain and not data_final[ph]:
+            status = f"✅ {sumber_lain[ph]} — sengaja kosong"
         elif not data_final[ph]:
             status = "⚠️ Nilai kosong"
         elif ph in asal_otomatis:

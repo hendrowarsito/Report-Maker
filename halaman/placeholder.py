@@ -9,7 +9,9 @@ import anthropic
 import pandas as pd
 import streamlit as st
 
+from halaman.komponen_frasa import frasa_aktif
 from halaman.komponen_klien import daftar_klien, pilih_klien
+from halaman.komponen_tim import daftar_tim, pilih_tim
 from report_maker.ai import get_client, review_document_ai
 from report_maker.checks import (
     build_placeholder_check,
@@ -22,8 +24,12 @@ from report_maker.docx_engine import (
     konteks_placeholder,
     isi_dokumen,
     nama_file_hasil,
+    pindai_kondisi,
     placeholders_dari_bytes,
+    template_setelah_kondisi,
 )
+from report_maker.frasa import isi_frasa, kebutuhan_frasa
+from report_maker.kondisi import LaporanKondisi, evaluasi, kunci_syarat
 from report_maker.lembar_kerja import (
     KEYAKINAN,
     Pemetaan,
@@ -34,7 +40,8 @@ from report_maker.lembar_kerja import (
     petakan_dengan_ai,
     terapkan_pemetaan,
 )
-from report_maker.klien import KUNCI_KLIEN
+from report_maker.klien import KUNCI_KLIEN, pecah_nomor
+from report_maker.tim import peran_dipakai
 from report_maker.pdf import docx_ke_pdf, pdf_tersedia
 from report_maker.pemeriksaan import Hasil, kumpulkan_fakta, periksa_lembar_kerja, periksa_logika
 from report_maker.penyesuaian import (
@@ -67,8 +74,18 @@ def _placeholders(docx_bytes: bytes) -> set[str]:
 
 
 @st.cache_data(show_spinner=False, max_entries=50)
-def _isi(docx_bytes: bytes, data: dict, pairs: tuple) -> tuple[bytes, str, list[str]]:
-    return isi_dokumen(docx_bytes, data, pairs)
+def _isi(docx_bytes: bytes, data: dict, pairs: tuple, kondisi: bool = False) -> tuple[bytes, str, list[str]]:
+    return isi_dokumen(docx_bytes, data, pairs, kondisi=kondisi)
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _kondisi(docx_bytes: bytes) -> LaporanKondisi:
+    return pindai_kondisi(docx_bytes)
+
+
+@st.cache_data(show_spinner=False, max_entries=50)
+def _template_kondisi(docx_bytes: bytes, data: dict) -> bytes:
+    return template_setelah_kondisi(docx_bytes, data)
 
 
 @st.cache_data(show_spinner=False, max_entries=50)
@@ -264,6 +281,16 @@ for nama, isi in template_bytes.items():
     for ph in _placeholders(isi):
         placeholders_per_file.setdefault(ph, []).append(nama)
 
+# Bagian bersyarat {{#jika …}} dan pustaka frasa {{frasa_…}}: data yang mereka
+# butuhkan ikut dicari, walau tidak ditulis langsung sebagai placeholder.
+kondisi_per_file = {nama: _kondisi(isi) for nama, isi in template_bytes.items()}
+frasa, sumber_frasa, galat_frasa = frasa_aktif()
+frasa_dipakai = {ph for ph in placeholders_per_file if ph in frasa}
+kunci_tambahan = kebutuhan_frasa(frasa, frasa_dipakai) | {
+    k for lap in kondisi_per_file.values() for kd in lap.kondisi for k in kunci_syarat(kd.syarat)
+}
+ph_efektif = (set(placeholders_per_file) - frasa_dipakai) | kunci_tambahan
+
 st.divider()
 st.subheader("② Periksa")
 
@@ -296,7 +323,7 @@ if mode_data == MODE_PETA:
         st.error(f"Gagal membaca lembar kerja: {e}")
         st.stop()
 
-    kebutuhan = kebutuhan_kunci(set(placeholders_per_file))
+    kebutuhan = kebutuhan_kunci(ph_efektif)
     peta: dict[str, Pemetaan] = st.session_state.setdefault("pemetaan", {})
     st.session_state.setdefault("pemetaan_versi", 0)
 
@@ -429,7 +456,7 @@ else:
         baris_awal = deteksi_baris_awal(
             df_excel.iloc[:, 0].tolist(),
             df_excel.iloc[:, 1].tolist(),
-            set(placeholders_per_file),
+            ph_efektif,
         )
         sumber_baris = "terdeteksi otomatis"
     else:
@@ -452,7 +479,7 @@ else:
 
 # -- Klien & proposal: hanya bila template memakai {{klien_*}} / {{nomor_proposal}} dst. --
 data_klien: dict[str, str] = {}
-if any(_GAYA.sub("", ph) in KUNCI_KLIEN for ph in placeholders_per_file):
+if any(_GAYA.sub("", ph) in KUNCI_KLIEN for ph in ph_efektif):
     st.markdown("**Klien & proposal**")
     daftar, ket_daftar = daftar_klien()
     if daftar:
@@ -462,15 +489,37 @@ if any(_GAYA.sub("", ph) in KUNCI_KLIEN for ph in placeholders_per_file):
     else:
         st.caption("Template memakai data klien. Muat daftar proposal di **Pustaka template → "
                    "Data klien** agar klien dan proposal bisa dipilih dari dropdown.")
-# Nilai Excel yang terisi tetap diutamakan; daftar proposal mengisi yang kosong
+
+# -- Tim penilai: satu dropdown per peran yang dipakai template ({{reviewer_nama}} …) --
+data_tim: dict[str, str] = {}
+if peran := peran_dipakai(ph_efektif):
+    st.markdown("**Tim penilai**")
+    tim, ket_tim = daftar_tim()
+    if tim:
+        inisial = pecah_nomor(data_klien.get("nomor_proposal", "") or data_excel.get("nomor_proposal", ""))["inisial"]
+        data_tim = pilih_tim(tim, peran, "placeholder", inisial)
+    elif ket_tim:
+        st.warning(ket_tim)
+    else:
+        st.caption("Template memakai data tim penilai. Muat master tim di **Pustaka template → "
+                   "Tim penilai** agar anggota bisa dipilih dari dropdown.")
+
+# Nilai Excel yang terisi tetap diutamakan; daftar proposal & master tim mengisi yang kosong
 isi_klien = {k: v for k, v in data_klien.items() if not data_excel.get(k)}
-data_sumber = {**data_excel, **isi_klien}
+isi_tim = {k: v for k, v in data_tim.items() if not data_excel.get(k)}
+data_sumber = {**data_excel, **isi_klien, **isi_tim}
 
 # Buat terbilang otomatis dari akhiran nama placeholder
-auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, set(placeholders_per_file))
+auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, ph_efektif)
 # Gaya teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}
-gaya_tb = buat_turunan_gaya({**data_sumber, **auto_tb}, set(placeholders_per_file))
+gaya_tb = buat_turunan_gaya({**data_sumber, **auto_tb}, ph_efektif)
 data_dict = {**data_sumber, **auto_tb, **gaya_tb}
+
+# Frasa baku: dipilih menurut syarat dari data di atas. Nilai Excel tetap diutamakan.
+hasil_frasa = isi_frasa(frasa, {k for k in frasa_dipakai if not data_excel.get(k)}, data_dict)
+data_dict.update(hasil_frasa.nilai)
+for k in hasil_frasa.tidak_cocok:
+    peringatan_tb[k] = "Tidak ada baris frasa yang syaratnya terpenuhi — tambahkan baris bawaan"
 
 # Peringatan sel/key berlaku juga untuk placeholder turunannya ({{X_TERBILANG}})
 for ph in placeholders_per_file:
@@ -481,17 +530,28 @@ for ph in placeholders_per_file:
 # -- Kelengkapan data: placeholder template vs Excel --
 st.markdown("**Kelengkapan Data**")
 # Nilai kosong tidak ditulis: placeholdernya dibiarkan agar tetap terlihat & diperingatkan
-data_isi = {k: v for k, v in data_dict.items() if v != ""}
+# Frasa yang sengaja "(kosong)" tetap ditulis agar placeholdernya hilang.
+data_isi = {k: v for k, v in data_dict.items() if v != "" or k in hasil_frasa.nilai}
 
 asal_otomatis = {
     ph: kunci_sumber(d, data_sumber)
     for ph in auto_tb if (d := pecah_turunan(ph)[0])
 }
 asal_otomatis.update({ph: _GAYA.sub("", ph) for ph in gaya_tb})
+# Placeholder di dalam frasa terpilih ikut diperiksa, dengan keterangan frasanya
+ph_cek = dict(placeholders_per_file)
+for k, isi_ph in hasil_frasa.placeholder.items():
+    for ph in isi_ph:
+        ph_cek.setdefault(ph, []).append(f"via {{{{{k}}}}}")
 check_df = build_placeholder_check(
-    placeholders_per_file, data_excel, data_dict, peringatan_tb, asal_otomatis,
-    sumber_lain={k: "Dari daftar proposal" for k in isi_klien},
+    ph_cek, data_excel, data_dict, peringatan_tb, asal_otomatis,
+    sumber_lain={k: "Dari daftar proposal" for k in isi_klien}
+    | {k: "Dari master tim" for k in isi_tim} | hasil_frasa.keterangan,
 )
+if galat_frasa:
+    st.warning(galat_frasa)
+elif frasa_dipakai:
+    st.caption(f"Frasa baku dari {sumber_frasa} — atur di **Pustaka template → Frasa**.")
 if check_df.empty:
     st.info("Tidak ada placeholder {{...}} di template.")
 else:
@@ -502,8 +562,33 @@ else:
         st.success(f"Semua {len(check_df)} placeholder terisi.")
     st.dataframe(check_df, width="stretch", hide_index=True)
 
-dipakai = set(placeholders_per_file) | {
-    kunci_sumber(d, data_excel) for ph in placeholders_per_file if (d := pecah_turunan(ph)[0])
+# -- Bagian bersyarat: mana yang dipakai / dibuang, dengan data yang sama --
+baris_kondisi, galat_kondisi = [], []
+for nama, lap in kondisi_per_file.items():
+    galat_kondisi += [f"**{nama}**: {g}" for g in lap.galat]
+    for kd in lap.kondisi:
+        hasil = evaluasi(kd.syarat, data_isi) != kd.negasi
+        baris_kondisi.append({
+            "Syarat": kd.label,
+            "Jenis": kd.jenis,
+            "Data": "; ".join(f"{k} = {data_isi.get(k, '') or '(kosong)'}" for k in kunci_syarat(kd.syarat)),
+            "Hasil": "✅ dipakai" if hasil else "✂️ dibuang (atau bagian {{#lain}})",
+            "Dokumen": nama,
+        })
+if baris_kondisi or galat_kondisi:
+    with st.expander(
+        f"Bagian bersyarat — {len(baris_kondisi)} syarat"
+        + (f", ❌ {len(galat_kondisi)} kesalahan penulisan" if galat_kondisi else ""),
+        expanded=bool(galat_kondisi),
+    ):
+        for g in galat_kondisi:
+            st.error(g)
+        st.caption("Data yang tidak ada dianggap kosong. Angka nol, '-', dan 'tidak' juga dianggap kosong.")
+        if baris_kondisi:
+            st.dataframe(pd.DataFrame(baris_kondisi), hide_index=True, width="stretch")
+
+dipakai = set(placeholders_per_file) | ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
+    kunci_sumber(d, data_excel) for ph in ph_efektif if (d := pecah_turunan(ph)[0])
 }
 tidak_dipakai = sorted(set(data_excel) - dipakai)
 if tidak_dipakai:
@@ -518,7 +603,7 @@ masalah_per_file: dict[str, list[str]] = {}
 
 tabs = st.tabs(list(template_bytes))
 for tab, (nama_template, isi_template) in zip(tabs, template_bytes.items()):
-    output_bytes, raw_text, remaining = _isi(isi_template, data_isi, active_pairs)
+    output_bytes, raw_text, remaining = _isi(isi_template, data_isi, active_pairs, True)
     consistency_df = check_value_consistency_table(raw_text)
     salah_nominal = consistency_df["Status"].str.startswith("❌").sum()
 
@@ -737,7 +822,7 @@ else:
 # Bukti format tidak berubah: hanya isi teks yang boleh berbeda dari template
 format_berubah = {
     nama: bagian for nama, isi in processed_files
-    if (bagian := bandingkan_format(template_bytes[nama], isi))
+    if (bagian := bandingkan_format(_template_kondisi(template_bytes[nama], data_isi), isi))
 }
 if format_berubah:
     st.error(

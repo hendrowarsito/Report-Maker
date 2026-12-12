@@ -131,6 +131,8 @@ Di halaman ini:
    placeholder yang baku / bernama lama / tidak dikenal, lalu unduh versi
    bernama baku (format diverifikasi utuh).
 4. **Data klien** — master klien yang disusun dari **daftar proposal**.
+5. **Tim penilai** — master anggota tim untuk dropdown per peran.
+6. **Frasa** — kalimat baku bersyarat (`pustaka/frasa.xlsx`), dengan tempat mencobanya.
 
 ### Data klien dari daftar proposal
 
@@ -164,6 +166,90 @@ dropdown **Klien → Proposal**. Pilihan itu mengisi placeholder berikut:
 `penugasan_jasa`. Akhiran gaya seperti `{{klien_nama_kapital}}` juga ikut
 terisi. **Nilai di Excel tetap diutamakan**; daftar proposal hanya mengisi
 yang kosong.
+
+### Tim penilai
+
+Master tim memuat satu baris per orang. Kolom **nama** wajib ada. Kolom yang
+umum adalah `inisial`, `mappi`, `rmk`, dan `izin`; kolom lain seperti
+`jabatan` juga boleh. Variasi judul seperti "No. MAPPI" atau "No RMK" dikenali
+otomatis.
+
+Master dimuat lewat secret `DAFTAR_TIM_URL` (Google Sheet yang dibagikan lewat
+link), atau dengan upload di tab *Tim penilai*. Data orang sungguhan tidak
+disimpan di repo.
+
+Di Mode placeholder, muncul satu dropdown untuk setiap peran yang dipakai
+template:
+
+| Peran | Placeholder |
+|---|---|
+| Penilai Publik | `penilai_publik_*` |
+| Reviewer | `reviewer_*` |
+| Surveyor 1 | `surveyor1_*` |
+| Surveyor 2 | `surveyor2_*` |
+
+Setiap kolom master menjadi `{{<peran>_<kolom>}}`, misalnya
+`{{reviewer_mappi}}`. Penilai Publik dipilih otomatis dari inisial di akhir
+nomor proposal. Peran baru ditambahkan di `PERAN` (`report_maker/tim.py`).
+
+### Frasa baku
+
+`pustaka/frasa.xlsx` (sheet *Frasa*) berisi kalimat yang dipakai di banyak
+template. Tulis `{{frasa_objek}}` di template, dan aplikasi memilih **baris
+pertama dari atas** yang syaratnya terpenuhi:
+
+| Kunci | Syarat | Teks |
+|---|---|---|
+| `frasa_objek` | `luas_bangunan` | Objek … tanah seluas {{luas_tanah}} m² berikut bangunan seluas {{luas_bangunan}} m² … |
+| `frasa_objek` | *(kosong = bawaan)* | Objek … sebidang tanah kosong seluas {{luas_tanah}} m² … |
+
+- Teks boleh memuat placeholder, akhiran gaya/terbilang, frasa lain, dan
+  bagian bersyarat sebaris.
+- Tulis `(kosong)` bila kalimat itu memang tidak perlu ada.
+- Data yang dibutuhkan frasa ikut dicari di lembar kerja dan ikut diperiksa di
+  Kelengkapan Data (kolom *Dokumen*: `via {{frasa_…}}`).
+- Nilai di Excel untuk kunci yang sama tetap diutamakan.
+- Perubahan frasa bisa dicoba dulu dengan upload di tab *Frasa*, sebelum
+  disimpan ke pustaka.
+
+### Bagian bersyarat
+
+Paragraf, tabel, atau kata yang hanya muncul bila syaratnya terpenuhi.
+
+**Blok.** Setiap penanda ditulis di paragrafnya sendiri. Blok boleh mengapit
+tabel dan boleh bersarang:
+
+```
+{{#jika luas_bangunan}}
+Uraian bangunan … (paragraf dan tabel)
+{{#lain}}
+Tidak ada bangunan di atas tanah.
+{{/jika}}
+```
+
+**Sebaris.** Pembuka dan penutup berada di satu paragraf:
+
+```
+Sertifikat hak {{#jika jenis_hak = SHM}}milik{{#lain}}guna bangunan{{/jika}}.
+```
+
+Bentuk syarat:
+
+| Syarat | Terpenuhi bila |
+|---|---|
+| `kunci` | terisi, yaitu bukan kosong, `-`, `tidak`, atau angka 0 |
+| `kunci = a; b` | sama dengan salah satu (huruf besar/kecil diabaikan) |
+| `kunci != a` | tidak sama |
+| `a & b` | semua terpenuhi |
+
+Untuk kebalikannya, pakai `{{#jika_tidak …}}`. Data yang tidak ada dianggap
+kosong.
+
+Hasil setiap syarat tampil di **Bagian bersyarat** pada langkah ② Periksa.
+Penanda yang salah tulis, misalnya tidak ditutup, ditampilkan sebagai error.
+Penanda itu juga tetap terlihat di dokumen sebagai placeholder yang belum
+terganti. Pemeriksaan format tetap berlaku: dokumen dibandingkan dengan
+template yang bagian bersyaratnya sudah diselesaikan.
 
 ## Mode placeholder (halaman kedua)
 
@@ -310,9 +396,14 @@ report_maker/
   preview.py               gambar halaman dari PDF & daftar perubahan teks
   pemeriksaan.py           pemeriksaan lembar kerja & logika nilai (tanpa AI)
   katalog.py               kamus data baku, katalog & pemilihan template (Fase 1)
-pustaka/                   kamus_data.xlsx, katalog_template.xlsx (contoh)
-halaman/pustaka.py         halaman Pustaka template
+  klien.py                 daftar proposal → master klien
+  tim.py                   master tim penilai & peran
+  frasa.py                 pustaka frasa baku bersyarat
+  kondisi.py               bagian bersyarat {{#jika …}} di template
   pdf.py                   konversi .docx → PDF lewat LibreOffice
+pustaka/                   kamus_data.xlsx, katalog_template.xlsx, frasa.xlsx (contoh)
+halaman/pustaka.py         halaman Pustaka template
+halaman/komponen_*.py      komponen bersama: klien, tim, frasa
 assets/logo_srr.png        logo di header dan ikon tab
 .streamlit/config.toml     tema warna SRR
 tests/                     unit test (pytest)
