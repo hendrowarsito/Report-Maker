@@ -113,8 +113,10 @@ def test_blok_sumber_per_jenis_file():
     }
     docx, _ = blok_sumber("Proposal.docx", _docx("Pemberi tugas: PT ABC"))
     assert docx["text"] == "# Dokumen Word: Proposal.docx\n\nPemberi tugas: PT ABC"
+    gambar, sel = blok_sumber("foto.JPG", b"x")
+    assert gambar["type"] == "image" and gambar["source"]["media_type"] == "image/jpeg" and sel == {}
     with pytest.raises(ValueError):
-        blok_sumber("foto.jpg", b"")
+        blok_sumber("arsip.zip", b"")
 
 
 def test_analisis_dokumen_nilai_lembar_kerja_dari_sel_asli():

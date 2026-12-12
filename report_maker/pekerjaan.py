@@ -68,12 +68,28 @@ def status(kunci: str) -> Pekerjaan | None:
     return _pekerjaan.get(kunci)
 
 
+def simpan_json(kunci: str, data: dict) -> None:
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    sementara = _berkas(kunci).with_suffix(".tmp")
+    sementara.write_text(json.dumps(data, ensure_ascii=False))
+    sementara.replace(_berkas(kunci))
+
+
+def muat_json(kunci: str) -> dict | None:
+    try:
+        return json.loads(_berkas(kunci).read_text())
+    except (OSError, ValueError):
+        return None
+
+
 def mulai(
     kunci: str,
-    fungsi: Callable[[Callable[[int], None]], tuple[list[Temuan], str]],
+    fungsi: Callable[[Callable[[int], None]], object],
+    simpan: Callable[[str, object], None] | None = None,
 ) -> Pekerjaan:
     """
     Jalankan fungsi(progres) di thread latar belakang dan simpan hasilnya.
+    simpan(kunci, hasil): bawaan = hasil analisis laporan otomatis (temuan, catatan).
     Bila pekerjaan dengan kunci sama masih berjalan, kembalikan yang itu.
     """
     with _kunci:
@@ -88,8 +104,11 @@ def mulai(
 
     def _jalan() -> None:
         try:
-            temuan, catatan = fungsi(_progres)
-            simpan_hasil(kunci, temuan, catatan)
+            hasil = fungsi(_progres)
+            if simpan is None:
+                simpan_hasil(kunci, *hasil)
+            else:
+                simpan(kunci, hasil)
             p.status = "selesai"
         except Exception as e:  # dilaporkan ke halaman, bukan dibuang diam-diam
             p.galat = str(e) or type(e).__name__

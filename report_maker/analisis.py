@@ -81,6 +81,20 @@ class Temuan:
 # Dokumen sumber → blok konten untuk Claude
 # =============================================================================
 
+_MEDIA_GAMBAR = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+def blok_gambar(nama: str, isi: bytes) -> dict:
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": _MEDIA_GAMBAR[Path(nama).suffix.lower()],
+            "data": base64.standard_b64encode(isi).decode(),
+        },
+    }
+
+
 def blok_sumber(nama: str, isi: bytes) -> tuple[dict, dict[str, str]]:
     """
     Ubah satu file sumber menjadi blok konten Claude.
@@ -104,6 +118,10 @@ def blok_sumber(nama: str, isi: bytes) -> tuple[dict, dict[str, str]]:
     if ext == ".docx":
         teks = extract_text_from_docx(Document(BytesIO(isi)))
         return {"type": "text", "text": f"# Dokumen Word: {nama}\n\n{teks}"}, {}
+    if ext in _MEDIA_GAMBAR:
+        # Foto dokumen (sertifikat, IMB). Blok gambar tidak punya judul: pemanggil
+        # menaruh teks nama file sebelum blok ini.
+        return blok_gambar(nama, isi), {}
     raise ValueError(f"Jenis file tidak didukung: {nama}")
 
 

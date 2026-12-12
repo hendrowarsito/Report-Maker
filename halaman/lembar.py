@@ -1,0 +1,317 @@
+"""
+Siapkan lembar kerja — sebelum Mode placeholder.
+
+① Pilih template
+② Unduh formulir lembar kerja kosong untuk template itu (label, status, dropdown)
+③ Opsional: Claude mengisi formulir dari proposal, lembar kerja penilaian, dan
+   dokumen data; penilai memeriksa, lalu memakainya di Mode placeholder.
+"""
+import hashlib
+import os
+import time
+from collections import Counter
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from halaman.komponen_frasa import frasa_aktif
+from report_maker import pekerjaan
+from report_maker.ai import get_client
+from report_maker.docx_engine import konteks_placeholder
+from report_maker.formulir import (
+    DROPDOWN,
+    OTOMATIS,
+    URUTAN_STATUS,
+    WAJIB,
+    IsianTerisi,
+    baca_contoh_sheet,
+    buat_formulir,
+    kebutuhan_template,
+    susun_formulir,
+)
+from report_maker.isi_ai import KEYAKINAN_AI, isi_formulir_ai, isian_dari_dict, isian_ke_dict
+from report_maker.katalog import daftar_template_pustaka, muat_kamus, muat_katalog
+
+MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+FOLDER_PUSTAKA = Path(__file__).resolve().parent.parent / "pustaka"
+FOLDER_TEMPLATE = FOLDER_PUSTAKA / "template"
+BATAS_MB = 30   # satu permintaan API maksimal 32 MB
+
+
+@st.cache_data(show_spinner=False)
+def _template_pustaka():
+    try:
+        katalog = muat_katalog((FOLDER_PUSTAKA / "katalog_template.xlsx").read_bytes())
+    except Exception:  # katalog rusak: tetap tampilkan file template
+        katalog = None
+    return daftar_template_pustaka(FOLDER_TEMPLATE, katalog)
+
+
+@st.cache_data(show_spinner=False)
+def _kamus():
+    return muat_kamus((FOLDER_PUSTAKA / "kamus_data.xlsx").read_bytes())
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _kebutuhan(templates: dict[str, bytes], _frasa: dict, sidik_frasa: str):
+    return kebutuhan_template(templates, _frasa)
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _konteks(docx_bytes: bytes) -> dict[str, str]:
+    return konteks_placeholder(docx_bytes)
+
+
+def _api_key() -> str:
+    try:
+        key = st.secrets.get("ANTHROPIC_API_KEY", "")
+    except Exception:  # secrets.toml tidak ada
+        key = ""
+    key = key or os.environ.get("ANTHROPIC_API_KEY", "")
+    if key:
+        st.caption("API key diambil dari secrets / variabel lingkungan `ANTHROPIC_API_KEY`.")
+        return key
+    return st.text_input(
+        "API Key Anthropic", key="api_key", type="password", placeholder="sk-ant-...",
+        help="Simpan di .streamlit/secrets.toml agar tidak perlu diisi ulang.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# ① Template
+# ---------------------------------------------------------------------------
+st.subheader("① Pilih template")
+st.caption(
+    "Aplikasi membuat lembar kerja yang hanya berisi data yang dibutuhkan template, "
+    "lengkap dengan label, status wajib/opsional, dan contoh isian."
+)
+pustaka = _template_pustaka()
+per_label = {t.label: t for t in pustaka}
+terpilih = st.multiselect(
+    "Template dari pustaka", list(per_label), key="lembar_template",
+    placeholder="Pilih template dari pustaka",
+)
+upload = st.file_uploader("…atau upload template sendiri (.docx)", type=["docx"], accept_multiple_files=True)
+
+templates: dict[str, bytes] = {per_label[x].nama: per_label[x].berkas.read_bytes() for x in terpilih}
+contoh: dict[str, str] = {}
+for x in terpilih:
+    if (c := per_label[x].contoh) is not None:
+        contoh = {**baca_contoh_sheet(c.read_bytes()), **contoh}
+for f in upload or []:
+    templates[f.name] = f.getvalue()
+
+if not templates:
+    st.info("Pilih atau upload template untuk melanjutkan.")
+    st.stop()
+
+frasa, _, _ = frasa_aktif()
+keb = _kebutuhan(templates, frasa, hashlib.md5(repr(sorted(frasa)).encode()).hexdigest())
+baris = susun_formulir(keb, _kamus(), contoh)
+nama_dasar = Path(next(iter(templates))).stem if len(templates) == 1 else "laporan"
+
+# ---------------------------------------------------------------------------
+# ② Formulir kosong
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("② Formulir lembar kerja")
+jumlah = Counter(b.status for b in baris)
+st.markdown(
+    f"**{len(baris)} isian** — "
+    + " · ".join(f"{s}: {jumlah[s]}" for s in URUTAN_STATUS if jumlah[s])
+)
+with st.expander("Lihat daftar isian"):
+    st.dataframe(
+        pd.DataFrame([{
+            "Key": b.kunci, "Label": b.label, "Kelompok": b.kelompok, "Status": b.status,
+            "Contoh isian": b.contoh, "Petunjuk": b.petunjuk,
+        } for b in baris]),
+        hide_index=True, width="stretch",
+    )
+st.download_button(
+    "⬇️ Unduh formulir kosong (.xlsx)",
+    buat_formulir(baris, f"Lembar kerja {nama_dasar}"),
+    file_name=f"Lembar kerja {nama_dasar}.xlsx",
+    mime=MIME_XLSX,
+    help="Isi kolom Nilai, lalu upload di Mode placeholder.",
+)
+st.caption(
+    "Kolom Nilai berformat Teks (nomor 00382 dan 35% tidak diubah Excel). Isian penentu bagian "
+    "punya dropdown. Kolom Contoh berisi data fiktif sebagai panduan format."
+)
+
+# ---------------------------------------------------------------------------
+# ③ Isi dengan Claude
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("③ Isi otomatis dengan Claude (opsional)")
+st.caption(
+    "Upload dokumen penugasan. Claude mengisi formulir beserta sumber dan lokasi setiap "
+    "nilai; angka dari lembar kerja dicek ulang terhadap isi selnya. Periksa hasilnya sebelum dipakai."
+)
+c1, c2 = st.columns(2)
+proposal = c1.file_uploader("Proposal / surat penugasan (.pdf / .docx)", type=["pdf", "docx"],
+                            accept_multiple_files=True)
+lk = c2.file_uploader("Lembar kerja penilaian (.xlsx)", type=["xlsx"], accept_multiple_files=True)
+data_dok = st.file_uploader(
+    "Dokumen data — sertifikat, IMB/PBG, PBB, KRK, foto dokumen (.pdf / .docx / .jpg / .png)",
+    type=["pdf", "docx", "jpg", "jpeg", "png"], accept_multiple_files=True,
+)
+sumber = [(f.name, f.getvalue()) for f in [*(proposal or []), *(lk or []), *(data_dok or [])]]
+if not sumber:
+    st.stop()
+
+ukuran = sum(len(isi) for _, isi in sumber) / 1e6
+if ukuran > BATAS_MB:
+    st.error(f"Total dokumen {ukuran:.1f} MB — batas satu permintaan {BATAS_MB} MB. "
+             "Kurangi halaman yang tidak perlu (mis. lampiran foto).")
+    st.stop()
+
+with st.expander("Pengaturan Claude", expanded=False):
+    api_key = _api_key()
+    teliti = st.toggle("Mode teliti (lebih lama, lebih akurat)", value=True)
+claude_ready = bool(api_key and api_key.startswith("sk-ant-"))
+if not claude_ready:
+    st.warning("Isi API key Anthropic di Pengaturan Claude untuk memakai pengisian otomatis.")
+    st.stop()
+
+sidik = hashlib.sha256()
+for nama, isi in sorted(sumber):
+    sidik.update(nama.encode() + hashlib.sha256(isi).digest())
+sidik.update("|".join(b.kunci for b in baris).encode())
+kunci = "isian_" + sidik.hexdigest()[:32]
+kunci_sesi = f"hasil_{kunci}"
+
+
+@st.fragment(run_every=2)
+def _pantau(kunci: str) -> None:
+    p = pekerjaan.status(kunci)
+    if p is None or p.status != "berjalan":
+        st.rerun()
+    detik = int(time.time() - p.mulai)
+    fase = (f"Claude sedang mengisi formulir… ({p.karakter:,} karakter diterima)".replace(",", ".")
+            if p.karakter else "Claude sedang membaca dokumen…")
+    st.info(f"⏳ {fase} — {detik // 60}:{detik % 60:02d}")
+    st.caption("Berjalan di server: aman ditinggal. Upload ulang file yang sama untuk memuat hasilnya.")
+
+
+if kunci_sesi not in st.session_state and (tersimpan := pekerjaan.muat_json(kunci)):
+    st.session_state[kunci_sesi] = isian_dari_dict(tersimpan)
+
+berjalan = (p := pekerjaan.status(kunci)) is not None and p.status == "berjalan"
+if not berjalan and st.button(
+    "Isi ulang dengan Claude" if kunci_sesi in st.session_state else "Isi formulir dengan Claude",
+    type="primary",
+):
+    st.session_state.pop(kunci_sesi, None)
+    pekerjaan.hapus_hasil(kunci)
+    pekerjaan.bersihkan_lama()
+    client = get_client(api_key)
+    konteks: dict[str, str] = {}
+    for isi in templates.values():
+        for ph, k in _konteks(isi).items():
+            konteks.setdefault(ph, k)
+    effort = "high" if teliti else "medium"
+    pekerjaan.mulai(
+        kunci,
+        lambda progres: isi_formulir_ai(client, baris, konteks, sumber, effort=effort, progres=progres),
+        simpan=lambda k, hasil: pekerjaan.simpan_json(k, isian_ke_dict(*hasil)),
+    )
+    berjalan = True
+
+if berjalan:
+    _pantau(kunci)
+    st.stop()
+
+if (p := pekerjaan.status(kunci)) is not None and p.status == "gagal" and kunci_sesi not in st.session_state:
+    pesan = p.galat
+    if "authentication_error" in pesan or "invalid x-api-key" in pesan:
+        pesan = "API key tidak valid atau sudah dicabut."
+    elif "rate_limit" in pesan or "overloaded" in pesan:
+        pesan = "Layanan Claude sedang sibuk. Tunggu sebentar lalu coba lagi."
+    elif "credit balance" in pesan:
+        pesan = "Saldo kredit API habis. Isi ulang di console.anthropic.com."
+    st.error(f"Pengisian gagal: {pesan}")
+
+if kunci_sesi not in st.session_state:
+    st.stop()
+
+isian, catatan = st.session_state[kunci_sesi]
+isian: dict[str, IsianTerisi]
+
+# -- Tinjau hasil ------------------------------------------------------------
+wajib_kosong = [b for b in baris if b.status == WAJIB and b.kunci not in isian]
+perlu_cek = [k for k, v in isian.items() if v.keyakinan != "tinggi" or v.catatan]
+st.markdown(
+    f"**{len(isian)} dari {len(baris)} isian terisi** · ⚠️ {len(perlu_cek)} perlu dicek · "
+    f"❌ {len(wajib_kosong)} wajib masih kosong"
+)
+if catatan:
+    st.info(f"**Catatan Claude:** {catatan}")
+if wajib_kosong:
+    st.warning("Wajib, tidak ditemukan di dokumen: " + ", ".join(f"`{b.kunci}`" for b in wajib_kosong))
+
+tampil = st.radio(
+    "Tampilkan", ["Perlu dicek", "Terisi", "Semua"], horizontal=True, key="lembar_tampil",
+)
+df = pd.DataFrame([{
+    "Key": b.kunci,
+    "Label": b.label,
+    "Status": b.status,
+    "Nilai": (v := isian.get(b.kunci)) and v.nilai or "",
+    "Sumber": v.sumber if v else "",
+    "Lokasi": v.lokasi if v else "",
+    "Keyakinan": v.keyakinan if v else "",
+    "Catatan": v.catatan if v else "",
+} for b in baris])
+saring = {
+    "Perlu dicek": df["Key"].isin(perlu_cek) | df["Key"].isin([b.kunci for b in wajib_kosong]),
+    "Terisi": df["Nilai"] != "",
+    "Semua": pd.Series(True, index=df.index),
+}[tampil]
+kunci_editor = f"editor_{kunci}"
+suntingan = st.session_state.setdefault(f"suntingan_{kunci}", {})
+dfe = st.data_editor(
+    df[saring].assign(Nilai=lambda d: [suntingan.get(k, n) for k, n in zip(d["Key"], d["Nilai"])]),
+    column_config={
+        "Nilai": st.column_config.TextColumn(width="large"),
+        "Keyakinan": st.column_config.SelectboxColumn(options=KEYAKINAN_AI),
+    },
+    disabled=["Key", "Label", "Status", "Sumber", "Lokasi", "Catatan"],
+    hide_index=True, width="stretch", key=f"{kunci_editor}_{tampil}",
+)
+for k, n in zip(dfe["Key"], dfe["Nilai"]):
+    n = "" if pd.isna(n) else str(n)
+    if n != ((v := isian.get(k)) and v.nilai or ""):
+        suntingan[k] = n
+    else:
+        suntingan.pop(k, None)
+
+final: dict[str, IsianTerisi] = {}
+for b in baris:
+    v = isian.get(b.kunci)
+    nilai = suntingan.get(b.kunci, v.nilai if v else "")
+    if not nilai:
+        continue
+    if v is None or b.kunci in suntingan:
+        final[b.kunci] = IsianTerisi(nilai, "Diisi penilai" if b.kunci in suntingan else "", "", "", "")
+    else:
+        final[b.kunci] = v
+st.caption(
+    f"Isian {OTOMATIS.lower()} dan {DROPDOWN.lower()} boleh tetap kosong. "
+    "Nilai yang diedit di tabel ditandai 'Diisi penilai' di kolom Sumber."
+)
+
+hasil_xlsx = buat_formulir(baris, f"Lembar kerja {nama_dasar} — diisi Claude, periksa sebelum dipakai", final)
+nama_hasil = f"Lembar kerja {nama_dasar} (terisi).xlsx"
+k1, k2 = st.columns(2)
+k1.download_button("⬇️ Unduh lembar kerja terisi (.xlsx)", hasil_xlsx, file_name=nama_hasil,
+                   mime=MIME_XLSX, width="stretch")
+if k2.button("Lanjut ke Mode placeholder →", type="primary", width="stretch",
+             help="Memakai lembar kerja ini dan template yang sama tanpa upload ulang."):
+    st.session_state["lembar_siap"] = (nama_hasil, hasil_xlsx)
+    if terpilih and not upload:
+        st.session_state["sumber_template"] = "Dari pustaka"
+        st.session_state["template_pustaka"] = terpilih
+    st.switch_page("halaman/placeholder.py")

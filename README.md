@@ -423,6 +423,48 @@ centang. Selama konfirmasi itu belum dicentang, atau masih ada data contoh dan
 angka yang tidak cocok, langkah ④ Unduh meminta konfirmasi *Saya sudah
 memeriksa dan tetap ingin mengunduh*.
 
+## Siapkan lembar kerja
+
+Halaman ini dipakai sebelum Mode placeholder.
+
+1. **Pilih template** dari pustaka, atau upload template sendiri.
+2. **Unduh formulir kosong.** Aplikasi membaca template, lalu membuat
+   lembar kerja yang hanya berisi data yang dibutuhkan template itu:
+   - kolom Label, Kelompok, Status, Contoh isian, dan Petunjuk
+   - status *Wajib* (selalu muncul), *Penentu bagian* (isinya mengatur bagian
+     laporan), *Opsional* (hanya di bagian bersyarat), *Otomatis bila
+     kosong*, dan *Boleh kosong (dropdown)* (klien dan tim penilai)
+   - dropdown untuk pendekatan penilaian, hubungan pemilik, dan kondisi
+     bangunan atau sarana; teks lain tetap boleh diketik
+   - kolom Nilai berformat Teks, agar Excel tidak mengubah `00382` atau `35%`
+   - contoh fiktif di kolom terpisah, jadi kolom Nilai mulai kosong
+   - angka turunan (ribuan, `rincian_nilai`) tidak ada di formulir; yang diisi
+     cukup `np_*`/`nl_*` per komponen
+
+   Sheet *Laporan* tetap berbentuk key | nilai, jadi formulir yang sudah diisi
+   langsung bisa di-upload di Mode placeholder.
+3. **Isi otomatis dengan Claude (opsional, butuh API key).** Upload:
+   - proposal atau surat penugasan (.pdf / .docx)
+   - lembar kerja penilaian (.xlsx)
+   - dokumen data: sertifikat, IMB/PBG, PBB, KRK, atau foto dokumen
+     (.pdf / .docx / .jpg / .png)
+
+   Claude mengisi setiap isian beserta sumber, lokasi (halaman atau sel), dan
+   tingkat keyakinan. Data yang tidak ada di dokumen dibiarkan kosong. Angka
+   yang diambil dari satu sel lembar kerja dicek ulang terhadap isi sel itu;
+   bila berbeda, isi sel yang dipakai.
+
+   Hasilnya ditampilkan dalam tabel yang bisa dikoreksi, dengan filter *Perlu
+   dicek* (keyakinan sedang/rendah, ada catatan, atau isian wajib yang belum
+   ditemukan). Setelah itu, pilih salah satu:
+   - **Unduh lembar kerja terisi** — kolom Sumber, Lokasi, dan Keyakinan ikut
+     tersimpan, dan sel berkeyakinan rendah atau sedang diberi warna.
+   - **Lanjut ke Mode placeholder** — lembar kerja dan template pustaka yang
+     sama langsung dipakai, tanpa upload ulang.
+
+Pengisian berjalan di server seperti Laporan otomatis: aman ditinggal, dan
+upload ulang file yang sama memuat hasil sebelumnya tanpa biaya.
+
 ## Mode placeholder (halaman kedua)
 
 Alur sebelumnya, untuk template berisi placeholder `{{...}}`: Upload →
@@ -564,6 +606,7 @@ Hapus `packages.txt` bila PDF tidak diperlukan — instalasinya cukup besar.
 ```
 CreateLP5.py               titik masuk: header, navigasi halaman
 halaman/otomatis.py        halaman Laporan otomatis (tanpa placeholder)
+halaman/lembar.py          halaman Siapkan lembar kerja (formulir & isi dengan Claude)
 halaman/placeholder.py     halaman Mode placeholder (alur lama)
 report_maker/
   terbilang.py             terbilang, format angka/tanggal, placeholder turunan
@@ -582,6 +625,8 @@ report_maker/
   frasa.py                 pustaka frasa baku bersyarat
   kondisi.py               bagian bersyarat {{#jika …}} di template
   isian.py                 data turunan otomatis, pemeriksaan isian, ringkasan bagian laporan
+  formulir.py              formulir lembar kerja per template (label, status, dropdown)
+  isi_ai.py                isi formulir dengan Claude dari proposal, lembar kerja, dan dokumen data
   pdf.py                   konversi .docx → PDF lewat LibreOffice
 pustaka/                   kamus_data.xlsx, katalog_template.xlsx, frasa.xlsx (contoh)
 halaman/pustaka.py         halaman Pustaka template

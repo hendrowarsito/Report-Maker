@@ -139,6 +139,14 @@ def _periksa_lk(xlsx_bytes: bytes) -> list[Hasil]:
     return periksa_lembar_kerja(xlsx_bytes)
 
 
+class _BerkasMemori(BytesIO):
+    """Pengganti file upload untuk lembar kerja yang sudah ada di memori."""
+
+    def __init__(self, nama: str, isi: bytes):
+        super().__init__(isi)
+        self.name = nama
+
+
 FOLDER_TEMPLATE = Path(__file__).resolve().parent.parent / "pustaka" / "template"
 FILE_KATALOG = FOLDER_TEMPLATE.parent / "katalog_template.xlsx"
 
@@ -219,6 +227,13 @@ else:
     ) or []:
         templates_masuk[wf.name] = wf.getvalue()
 excel_file = col_excel.file_uploader("Lembar Kerja (.xlsx)", type=["xlsx"])
+if excel_file is None and (siap := st.session_state.get("lembar_siap")):
+    # Lembar kerja dari halaman "Siapkan lembar kerja" — tanpa unduh & upload ulang
+    col_excel.success(f"Memakai **{siap[0]}** dari halaman Siapkan lembar kerja.")
+    if col_excel.button("Lepas lembar kerja ini", key="lepas_lembar_siap"):
+        st.session_state.pop("lembar_siap", None)
+        st.rerun()
+    excel_file = _BerkasMemori(*siap)
 
 MODE_PETA = "Baca langsung dari lembar kerja"
 MODE_SHEET = "Sheet berisi key | nilai"

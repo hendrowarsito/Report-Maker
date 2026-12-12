@@ -44,6 +44,8 @@ class EntriKamus:
     tipe: str
     sumber_utama: str
     alias: list[str] = field(default_factory=list)
+    contoh: str = ""
+    keterangan: str = ""
 
 
 @dataclass
@@ -89,6 +91,7 @@ def muat_kamus(xlsx: bytes) -> Kamus:
         entri[kunci] = EntriKamus(
             kunci, _sel(r.get("Label")), _sel(r.get("Kelompok")), _sel(r.get("Tipe")),
             _sel(r.get("Sumber utama")), daftar_alias,
+            contoh=_sel(r.get("Contoh nilai")), keterangan=_sel(r.get("Keterangan")),
         )
         for a in daftar_alias:
             nama, baku = _nama_baku_untuk_alias(kunci, a)

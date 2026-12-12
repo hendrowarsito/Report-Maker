@@ -13,7 +13,7 @@ _FOLDER_PAKET = Path(__file__).parent / "report_maker"
 _URUTAN_MODUL = [
     "terbilang", "ai", "kondisi", "docx_engine", "checks", "pdf",
     "lembar_kerja", "penyesuaian", "analisis", "pekerjaan", "preview",
-    "pemeriksaan", "katalog", "klien", "frasa", "tim",
+    "pemeriksaan", "katalog", "klien", "frasa", "tim", "isian", "formulir", "isi_ai",
 ]
 
 
@@ -57,6 +57,7 @@ if "api_key" in st.session_state:
 halaman = st.navigation(
     [
         st.Page("halaman/otomatis.py", title="Laporan otomatis", default=True),
+        st.Page("halaman/lembar.py", title="Siapkan lembar kerja"),
         st.Page("halaman/placeholder.py", title="Mode placeholder"),
         st.Page("halaman/pustaka.py", title="Pustaka template"),
     ],
