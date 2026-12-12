@@ -122,3 +122,8 @@ def test_isi_formulir_ai_memeriksa_sel_lembar_kerja(monkeypatch, lelang):
     assert "seluas {{luas_tanah}} m²" in diminta["konten"][-1]["text"]
     # simpan / muat hasil (pekerjaan latar belakang)
     assert isi_ai.isian_dari_dict(isi_ai.isian_ke_dict(hasil, catatan)) == (hasil, catatan)
+
+
+def test_normal_kunci_ai():
+    assert isi_ai.normal_kunci("`tanggal_penilaian`") == "tanggal_penilaian"
+    assert isi_ai.normal_kunci(" {{Tanggal_Penilaian}} ") == "tanggal_penilaian"

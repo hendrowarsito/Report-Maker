@@ -564,6 +564,29 @@ else:
         if key and not adalah_judul_kolom(key, format_nilai(row.iloc[1])):
             data_excel[key] = format_nilai(row.iloc[1], key)
 
+# -- Data lembar kerja harus benar-benar terbaca: tanpa ini laporan hanya berisi kalimat baku --
+dibutuhkan = ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
+    d for ph in ph_efektif if (d := pecah_turunan(ph)[0])
+}
+data_cocok = {k for k, v in data_excel.items() if v and k in dibutuhkan}
+if not data_cocok:
+    if mode_data == MODE_PETA:
+        sebab = ("Mode **Baca langsung dari lembar kerja** belum punya pemetaan. Klik **Petakan … data "
+                 "dengan AI** di atas, atau pilih *Sumber data* = **Sheet berisi key | nilai** untuk "
+                 "lembar kerja dari halaman Siapkan lembar kerja.")
+    elif not data_excel:
+        sebab = (f"Sheet **{sheet_name}** tidak berisi key dan nilai mulai baris yang dibaca. "
+                 "Periksa sheet dan *Lewati baris pertama* di Pengaturan.")
+    else:
+        contoh_kunci = ", ".join(f"`{k}`" for k in list(data_excel)[:8])
+        terisi = sum(1 for v in data_excel.values() if v)
+        sebab = (f"{len(data_excel)} key terbaca ({terisi} bernilai), tetapi tidak ada yang dipakai "
+                 f"template ini. Key pertama: {contoh_kunci}. Pastikan lembar kerja dibuat untuk "
+                 "template yang sama dan kolom Nilai (B) sudah terisi.")
+    st.error("**Tidak ada data lembar kerja yang masuk ke laporan.** " + sebab)
+else:
+    st.caption(f"✅ {len(data_cocok)} data dari lembar kerja dipakai template.")
+
 # -- Klien & proposal: hanya bila template memakai {{klien_*}} / {{nomor_proposal}} dst. --
 data_klien: dict[str, str] = {}
 if any(_GAYA.sub("", ph) in KUNCI_KLIEN for ph in ph_efektif):
@@ -599,9 +622,6 @@ data_sumber = {**data_excel, **isi_klien, **isi_tim}
 # Data turunan dihitung dari data dasar (hanya bila kosong): angka ribuan, rincian resume,
 # jumlah sertifikat, tanggal inspeksi, … — agar tidak diketik dua kali dan tidak bertentangan.
 data_sumber.update({k: t.nilai for k, t in rapikan_isian(data_sumber).items()})
-dibutuhkan = ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
-    d for ph in ph_efektif if (d := pecah_turunan(ph)[0])
-}
 isi_otomatis = lengkapi_otomatis(data_sumber, dibutuhkan, format_spi="nilai_likuidasi_ribuan" in dibutuhkan)
 data_sumber.update({k: t.nilai for k, t in isi_otomatis.items()})
 
@@ -946,13 +966,15 @@ if hasil_logika:
         _tampilkan_pemeriksaan(hasil_logika, "Semua pemeriksaan lolos:")
 
 ada_masalah = {nama: m for nama, m in masalah_per_file.items() if m}
+if not data_cocok:
+    masalah_umum.insert(0, "**tidak ada data lembar kerja yang terbaca** — unduhan diblokir (lihat ② Periksa)")
 if ada_masalah or masalah_umum:
     st.warning(
         "Masih ada yang perlu diperiksa:\n"
         + "".join(f"\n- {m}" for m in masalah_umum)
         + "".join(f"\n- **{nama}**: {', '.join(m)}" for nama, m in ada_masalah.items())
     )
-    boleh_unduh = st.checkbox("Saya sudah memeriksa dan tetap ingin mengunduh.")
+    boleh_unduh = st.checkbox("Saya sudah memeriksa dan tetap ingin mengunduh.", disabled=not data_cocok)
 else:
     st.success("Semua dokumen siap diunduh.")
     boleh_unduh = True

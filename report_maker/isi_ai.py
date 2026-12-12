@@ -98,6 +98,11 @@ def _uraian_baris(b: BarisFormulir, konteks: str) -> str:
     return "- " + ". ".join(bagian)
 
 
+def normal_kunci(teks: str) -> str:
+    """'`tanggal_penilaian`', '{{Tanggal_Penilaian}}' → 'tanggal_penilaian'."""
+    return teks.strip().strip("`'\"{} ").strip().casefold()
+
+
 def isi_formulir_ai(
     client: anthropic.Anthropic,
     baris: list[BarisFormulir],
@@ -130,11 +135,11 @@ def isi_formulir_ai(
 
     data = minta_json(client, _SYSTEM, konten, _SKEMA, effort=effort, progres=progres)
 
-    per_kunci = {b.kunci: b for b in baris}
+    per_kunci = {b.kunci.casefold(): b for b in baris}
     nama_sumber = [n for n, _ in sumber]
     hasil: dict[str, IsianTerisi] = {}
     for x in data["isian"]:
-        b = per_kunci.get(x["key"])
+        b = per_kunci.get(normal_kunci(x["key"]))
         nilai = (x["nilai"] or "").strip()
         if b is None or not nilai or x["key"] in hasil:
             continue

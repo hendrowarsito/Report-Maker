@@ -272,8 +272,12 @@ saring = {
 }[tampil]
 kunci_editor = f"editor_{kunci}"
 suntingan = st.session_state.setdefault(f"suntingan_{kunci}", {})
+tabel = df[saring].assign(Nilai=lambda d: [suntingan.get(k, n) for k, n in zip(d["Key"], d["Nilai"])])
+tabel = tabel.astype({"Nilai": "object", "Keyakinan": "object"})   # tabel kosong tetap kolom teks
+if tabel.empty:
+    st.caption(f"Tidak ada isian pada pilihan *{tampil}*.")
 dfe = st.data_editor(
-    df[saring].assign(Nilai=lambda d: [suntingan.get(k, n) for k, n in zip(d["Key"], d["Nilai"])]),
+    tabel,
     column_config={
         "Nilai": st.column_config.TextColumn(width="large"),
         "Keyakinan": st.column_config.SelectboxColumn(options=KEYAKINAN_AI),
