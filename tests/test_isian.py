@@ -140,9 +140,31 @@ def test_contoh_lembar_kerja_angkanya_konsisten():
                 continue
             data = {format_nilai(k): format_nilai(v, format_nilai(k))
                     for k, v in ws.iter_rows(min_row=2, max_col=2, values_only=True) if k}
+            kapal = "Kapal" in f.name           # satu kapal: tanpa rincian komponen
             butuh = SPI if spi else {"nilai_pasar", "nilai_pasar_ribuan", "rincian_nilai", "jumlah_sertifikat"}
-            lengkap = {**data, **_nilai(lengkapi_otomatis(data, butuh, spi))}
-            assert lengkap.get("rincian_nilai") and lengkap.get("nilai_pasar_ribuan"), (f.name, ws.title)
+            if kapal:
+                butuh = {"nilai_pasar", "nilai_likuidasi", "nilai_likuidasi_usd", "nilai_pasar_ribuan",
+                         "nilai_likuidasi_ribuan", "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume"}
+            lengkap = {**data, **_nilai(lengkapi_otomatis(data, butuh, spi and not kapal))}
+            assert kapal or lengkap.get("rincian_nilai"), (f.name, ws.title)
+            assert lengkap.get("nilai_pasar_ribuan"), (f.name, ws.title)
             judul = _judul(periksa_isian(lengkap, data))
             assert "Angka di lembar kerja tidak saling cocok" not in judul, (f.name, ws.title)
             assert "Penulisan perlu dicek" not in judul, (f.name, ws.title)
+
+
+def test_nilai_usd_ke_rupiah_dan_likuidasi():
+    from report_maker.terbilang import generate_auto_terbilang
+    perlu = {"nilai_pasar", "nilai_likuidasi", "nilai_likuidasi_usd", "nilai_pasar_usd_resume",
+             "nilai_likuidasi_usd_resume", "nilai_pasar_ribuan"}
+    hasil = lengkapi_otomatis({"nilai_pasar_usd": "9800000", "kurs_usd": "17.762,00", "diskon_likuidasi": "35%"},
+                              perlu, format_spi=False)
+    nilai = {k: t.nilai for k, t in hasil.items()}
+    assert nilai["nilai_likuidasi_usd"] == "6370000"
+    assert nilai["nilai_pasar"] == "174067600000" and nilai["nilai_likuidasi"] == "113143940000"
+    assert nilai["nilai_pasar_usd_resume"] == "9.800.000" and nilai["nilai_pasar_ribuan"] == "174.067.600"
+    tb, _ = generate_auto_terbilang({"nilai_pasar_usd": "9800000"},
+                                    {"nilai_pasar_usd_format", "nilai_pasar_usd_kalimat_cap", "nilai_pasar_usd_kalimat"})
+    assert tb["nilai_pasar_usd_format"] == "US$ 9.800.000,00"
+    assert tb["nilai_pasar_usd_kalimat_cap"] == "SEMBILAN JUTA DELAPAN RATUS RIBU DOLLAR AMERIKA SERIKAT"
+    assert tb["nilai_pasar_usd_kalimat"] == "Sembilan Juta Delapan Ratus Ribu Dollar Amerika Serikat"

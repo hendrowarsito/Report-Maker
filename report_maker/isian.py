@@ -117,6 +117,18 @@ def lengkapi_otomatis(
             if awal == "nl" and nl_turunan:
                 asal += f" (nl = np × (1 − {_isi(d, 'diskon_likuidasi')}))"
             set_(total, str(round(jumlah)), asal)
+    # Nilai dalam US$ (laporan kapal): likuidasi dari diskon, padanan Rupiah = US$ × kurs
+    if diskon is not None and (n := _angka(d, "nilai_pasar_usd")) is not None:
+        set_("nilai_likuidasi_usd", str(round(n * (1 - diskon))),
+             f"nilai_pasar_usd × (1 − {_isi(d, 'diskon_likuidasi')})")
+    if kurs := _angka(d, "kurs_usd"):
+        for total in ("nilai_pasar", "nilai_likuidasi"):
+            if (n := _angka(d, f"{total}_usd")) is not None:
+                set_(total, str(round(n * kurs)), f"{total}_usd × kurs_usd")
+    for total in ("nilai_pasar", "nilai_likuidasi"):
+        if (n := _angka(d, f"{total}_usd")) is not None:
+            set_(f"{total}_usd_resume", format_ribuan(round(n)), f"{total}_usd dengan titik ribuan")
+
     if diskon is not None and (n := _angka(d, "nilai_pasar")) is not None:
         set_("nilai_likuidasi", str(round(n * (1 - diskon))),
              f"nilai_pasar × (1 − {_isi(d, 'diskon_likuidasi')})")
@@ -152,6 +164,9 @@ def lengkapi_otomatis(
     # Laporan lelang: pemohon lelang (pemberi tugas) yang menguasai properti
     if "debitur_nama" in dibutuhkan:
         set_("pemilik_nama", _isi(d, "klien_nama"), "sama dengan klien_nama (pemohon lelang)")
+    # Laporan kapal: pemilik kapal umumnya pemberi tugas
+    if "kapal_nama" in dibutuhkan:
+        set_("pemilik_nama", _isi(d, "klien_nama"), "sama dengan klien_nama — isi bila pemilik kapal berbeda")
     return hasil
 
 
@@ -169,6 +184,8 @@ KHAS_PENUGASAN = {
     "luas_tanah", "luas_bangunan", "sertifikat", "daftar_sertifikat", "bukti_kepemilikan",
     "debitur_nama", "pemilik_nama", "klien_nama", "penilai_publik_nama", "reviewer_nama",
     "surveyor1_nama", "surveyor2_nama", "obyek_uraian",
+    "kapal_nama", "kapal_nama_eks", "kapal_nomor_imo", "kapal_call_sign", "grosse_akta_nomor",
+    "nilai_pasar_usd", "nilai_likuidasi_usd",
 } | {f"{a}_{k}" for a in ("np", "nl") for k, _, _ in KOMPONEN}
 
 
@@ -331,6 +348,8 @@ BAGIAN = [
     ("Catatan legalitas", "catatan_legalitas"),
     ("Perhitungan sesuai tata kota", "perhitungan_tata_kota"),
     ("Keterbatasan inspeksi (teks sendiri)", "keterbatasan_inspeksi"),
+    ("Nilai dalam US$ dengan padanan Rupiah", "nilai_pasar_usd"),
+    ("Sertifikat statutory dan klasifikasi kapal", "daftar_sertifikat_kapal"),
 ]
 
 

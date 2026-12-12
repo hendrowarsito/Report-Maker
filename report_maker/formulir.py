@@ -85,7 +85,8 @@ DROPDOWN = "Boleh kosong (dropdown)"
 URUTAN_STATUS = [WAJIB, PENENTU, OPSIONAL, OTOMATIS, DROPDOWN]
 
 # Dihitung aplikasi dari data lain; tidak perlu baris di formulir
-TIDAK_DIKETIK = {"nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai"}
+TIDAK_DIKETIK = {"nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai",
+                 "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume"}
 
 KETERANGAN_OTOMATIS = {
     "nilai_pasar": "Bila kosong = jumlah np_* (nilai pasar per komponen).",
@@ -93,6 +94,12 @@ KETERANGAN_OTOMATIS = {
     "jumlah_sertifikat": "Bila kosong = jumlah baris daftar_sertifikat (1 bila hanya 'sertifikat').",
     "jumlah_bidang": "Bila kosong = jumlah_sertifikat.",
     "tanggal_inspeksi": "Bila kosong = tanggal_penilaian.",
+    "nilai_likuidasi_usd": "Bila kosong = nilai_pasar_usd × (1 − diskon_likuidasi).",
+}
+# Laporan dalam US$ (kapal): nilai Rupiah dihitung dari kurs
+KETERANGAN_RUPIAH_DARI_USD = {
+    "nilai_pasar": "Bila kosong = nilai_pasar_usd × kurs_usd. Laporan dalam Rupiah saja: isi langsung.",
+    "nilai_likuidasi": "Bila kosong = nilai_likuidasi_usd × kurs_usd, atau nilai pasar × (1 − diskon_likuidasi).",
 }
 
 KONDISI = ["Sangat baik", "Baik", "Cukup", "Sedang", "Buruk", "Sangat buruk"]
@@ -107,7 +114,7 @@ PILIHAN = {
 
 
 def pilihan_untuk(kunci: str) -> list[str]:
-    if re.fullmatch(r"(bangunan|sarana)\d+_kondisi", kunci) or kunci == "kondisi_bangunan":
+    if re.fullmatch(r"(bangunan|sarana)\d+_kondisi", kunci) or kunci in ("kondisi_bangunan", "kapal_kondisi"):
         return KONDISI
     return PILIHAN.get(kunci, [])
 
@@ -196,12 +203,18 @@ def susun_formulir(
     for k in dasar:
         e = kamus.entri.get(k)
         petunjuk = [e.keterangan] if e and e.keterangan else []
-        if k in KETERANGAN_OTOMATIS and (k not in ("nilai_pasar", "nilai_likuidasi") or komponen):
+        if k in KETERANGAN_RUPIAH_DARI_USD and "nilai_pasar_usd" in dasar:
+            status = OTOMATIS
+            petunjuk = [KETERANGAN_RUPIAH_DARI_USD[k]]
+        elif k in KETERANGAN_OTOMATIS and (k not in ("nilai_pasar", "nilai_likuidasi") or komponen):
             status = OTOMATIS
             petunjuk = [KETERANGAN_OTOMATIS[k]]
         elif k == "pemilik_nama" and "debitur_nama" in dasar:
             status = OTOMATIS
             petunjuk = ["Bila kosong = klien_nama (pemohon lelang)."]
+        elif k == "pemilik_nama" and "kapal_nama" in dasar:
+            status = OTOMATIS
+            petunjuk = ["Bila kosong = klien_nama. Isi bila pemilik kapal bukan pemberi tugas."]
         elif k.startswith("nl_"):
             status = OPSIONAL
             petunjuk = ["Isi hanya bila likuidasi komponen ini tidak memakai diskon_likuidasi."]

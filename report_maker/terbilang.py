@@ -90,6 +90,25 @@ def format_rupiah(n: int) -> str:
     return f"Rp {ribuan},00"
 
 
+# Nilai dalam Dollar AS (kunci berakhiran _usd, mis. {{nilai_pasar_usd_kalimat_cap}})
+def angka_ke_terbilang_usd(n: int) -> str:
+    """9_800_000 → 'SEMBILAN JUTA DELAPAN RATUS RIBU DOLLAR AMERIKA SERIKAT'."""
+    if n == 0:
+        return "NOL DOLLAR AMERIKA SERIKAT"
+    prefix = "MINUS " if n < 0 else ""
+    return (prefix + _terbilang_bilangan(abs(n))).upper() + " DOLLAR AMERIKA SERIKAT"
+
+
+def angka_ke_terbilang_usd_title(n: int) -> str:
+    """9_800_000 → 'Sembilan Juta Delapan Ratus Ribu Dollar Amerika Serikat'."""
+    return angka_ke_terbilang_usd(n).title()
+
+
+def format_usd(n: int) -> str:
+    """9_800_000 → 'US$ 9.800.000,00'."""
+    return "US$ " + f"{n:,}".replace(",", ".") + ",00"
+
+
 def parse_ke_int(nilai) -> int | None:
     """
     Coba parsing berbagai format nilai ke bilangan bulat.
@@ -272,11 +291,24 @@ def kunci_sumber(dasar: str, kunci_tersedia) -> str:
     return dasar
 
 
+_VERSI_USD = {
+    angka_ke_terbilang: angka_ke_terbilang_usd,
+    angka_ke_terbilang_title: angka_ke_terbilang_usd_title,
+    format_rupiah: format_usd,
+}
+
+
 def pecah_turunan(ph: str):
-    """'NP_nominal_TERBILANG' → ('NP_nominal', angka_ke_terbilang); bukan turunan → (None, None)."""
+    """
+    'NP_nominal_TERBILANG' → ('NP_nominal', angka_ke_terbilang); bukan turunan → (None, None).
+    Kunci dasar berakhiran _usd memakai Dollar AS: 'nilai_pasar_usd_format' → 'US$ 9.800.000,00'.
+    """
     for sufiks, fungsi in _SUFIKS_TURUNAN.items():
         if ph.upper().endswith(sufiks) and len(ph) > len(sufiks):
-            return ph[: -len(sufiks)], fungsi
+            dasar = ph[: -len(sufiks)]
+            if dasar.casefold().endswith("_usd"):
+                fungsi = _VERSI_USD[fungsi]
+            return dasar, fungsi
     return None, None
 
 

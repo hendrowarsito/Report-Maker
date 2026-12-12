@@ -369,6 +369,30 @@ sheet *Laporan* (rumah tinggal), *Laporan tanah* (tanah saja, pendekatan pasar,
 keterangan bebas), dan *Laporan hotel* (beberapa sertifikat, keterbatasan
 inspeksi, sarana pelengkap).
 
+### Template laporan lengkap kapal (SPI, penjaminan)
+
+`pustaka/template/LP-SPI-Kapal.docx` adalah laporan penilaian **satu kapal** sebagai
+jaminan bank: nilai pasar dan indikasi nilai likuidasi dengan pendekatan pasar
+(data pembanding kapal). Susunannya: sampul "Laporan Penilaian Aset (Kapal …) Milik/Atas
+Nama …", surat, pernyataan penilai, asumsi dan kondisi pembatas, daftar isi, resume,
+bab A–E, dan lampiran foto. Data kapal ada di kelompok *Kapal* di kamus (`kapal_nama`,
+`kapal_tipe`, `kapal_nomor_imo`, `kapal_loa`, `kapal_dwt`, `kapal_gt`, …).
+
+| Data di lembar kerja | Akibatnya |
+|---|---|
+| `nilai_pasar_usd` (+ `kurs_usd`) | laporan dalam **US$** dengan padanan Rupiah: kotak nilai US$ + terbilang "… DOLLAR AMERIKA SERIKAT", lalu "setara dengan Rp …"; resume empat kolom (US$ dan Rp .000) |
+| `nilai_pasar_usd` kosong, `nilai_pasar` diisi | laporan dalam Rupiah saja |
+| `diskon_likuidasi` (atau `nilai_likuidasi`) | indikasi nilai likuidasi; kosong = nilai pasar saja |
+| `kapal_nama_eks` | "(eks …)" di surat dan judul bab E.3 |
+| `grosse_akta_nomor`, `grosse_akta_tanggal` | kalimat kepemilikan "sebagaimana tercantum dalam grosse akta No. …" |
+| `daftar_sertifikat_kapal` | bab E.2 sertifikat *statutory* dan klasifikasi (satu baris = satu butir) |
+| `kapal_nomor_imo`, `kapal_dwt`, `kapal_call_sign`, `kapal_kecepatan`, … | baris identifikasi dan bagian kalimat spesifikasi; hilang bila kosong (mis. *tug boat* tanpa IMO/DWT) |
+| `kapal_mesin_uraian`, `kapal_navigasi`, `kapal_keselamatan`, `kapal_bongkar_muat`, `kapal_perlengkapan_lain` | butir uraian kapal di bab E.3, dinomori otomatis |
+
+Tabel perhitungan pendekatan pasar dan foto ditempel sendiri di Word pada tanda
+kuning. Contoh fiktifnya ada di `Contoh lembar kerja LP-SPI-Kapal.xlsx`: sheet *Laporan*
+(*bulk carrier*, US$) dan *Laporan tug boat* (Rupiah, tanpa IMO/DWT dan sertifikat).
+
 ### Data yang dihitung otomatis
 
 Angka dan data turunan tidak perlu diketik dua kali. Bila kuncinya dipakai
@@ -385,7 +409,10 @@ Isian sendiri selalu diutamakan. Di Kelengkapan Data, sumbernya tertulis
 | `jumlah_sertifikat` | jumlah baris `daftar_sertifikat` (atau 1 bila hanya `sertifikat`) |
 | `jumlah_bidang` | `jumlah_sertifikat` |
 | `tanggal_inspeksi` | `tanggal_penilaian` |
-| `pemilik_nama` (lelang) | `klien_nama` |
+| `pemilik_nama` (lelang, kapal) | `klien_nama` |
+| `nilai_likuidasi_usd` | `nilai_pasar_usd` × (1 − `diskon_likuidasi`) |
+| `nilai_pasar`, `nilai_likuidasi` (laporan US$) | nilai US$ × `kurs_usd` |
+| `nilai_pasar_usd_resume`, `nilai_likuidasi_usd_resume` | nilai US$ dengan titik ribuan (resume) |
 
 Tab tidak bisa diketik di sel Excel, jadi ada dua cara singkat:
 
@@ -551,6 +578,9 @@ sumbernya dicari dari key dasar atau variannya — `NP`, `NP_nominal`,
 `NP_nilai`, `NP_angka` — jadi `{{NP_kalimat_cap}}` otomatis berisi terbilang
 dari `{{NP_nominal}}`. Terbilang **selalu dihitung dari angka**; teks terbilang
 di Excel (sering rusak, mis. `#NAME?` dari rumus/makro) tidak dipakai.
+
+Key yang berakhiran `_usd` memakai Dollar AS: `{{nilai_pasar_usd_format}}` → `US$ 9.800.000,00`,
+`{{nilai_pasar_usd_kalimat_cap}}` → `SEMBILAN JUTA DELAPAN RATUS RIBU DOLLAR AMERIKA SERIKAT`.
 
 Key sumber (`{{NP_nominal}}`) diformat ribuan hanya bila salah satu akhiran
 dipakai. Sel berisi error Excel (`#NAME?`, `#REF!`, …) atau isian sementara
