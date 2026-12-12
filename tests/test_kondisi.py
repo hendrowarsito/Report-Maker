@@ -164,3 +164,28 @@ def test_nilai_beberapa_baris_jadi_daftar_paragraf_dan_pindah_baris():
     # Struktur sama dengan template yang sudah diperbanyak; pindah baris dianggap isi teks
     assert bandingkan_format(src, hasil)
     assert not bandingkan_format(template_setelah_kondisi(src, data), hasil)
+
+
+def test_sebaris_mempertahankan_format_run_di_dalamnya():
+    """Teks cabang terpakai tetap di run aslinya: miring/tebal tidak ikut lebur ke run pertama."""
+    doc = Document()
+    para = doc.add_paragraph()
+    para.add_run("nilai pasar{{#jika lik}} dan nilai likuidasi (")
+    para.add_run("liquidation value").italic = True
+    para.add_run("){{#lain}} (")
+    para.add_run("saja").bold = True
+    para.add_run("){{/jika}} dari Obyek.")
+    out = BytesIO()
+    doc.save(out)
+    src = out.getvalue()
+
+    hasil, _, sisa = isi_dokumen(src, {"lik": "ada"}, kondisi=True)
+    p = Document(BytesIO(hasil)).paragraphs[0]
+    assert p.text == "nilai pasar dan nilai likuidasi (liquidation value) dari Obyek." and not sisa
+    assert [r.text for r in p.runs if r.italic] == ["liquidation value"]
+    assert not any(r.bold and r.text for r in p.runs)
+
+    hasil, _, _ = isi_dokumen(src, {"lik": ""}, kondisi=True)
+    p = Document(BytesIO(hasil)).paragraphs[0]
+    assert p.text == "nilai pasar (saja) dari Obyek."
+    assert [r.text for r in p.runs if r.bold] == ["saja"] and not any(r.italic and r.text for r in p.runs)

@@ -239,6 +239,34 @@ def _proses_blok(root, data: dict | None, lap: LaporanKondisi) -> None:
         lap.galat.append(f"{{{{#jika {b['syarat']}}}}} tidak ditutup dengan {{{{/jika}}}}.")
 
 
+def _rentang_dibuang(m: re.Match, hasil: bool) -> list[tuple[int, int]]:
+    """
+    Rentang karakter yang dibuang dari {{#jika}}ya{{#lain}}tidak{{/jika}}: hanya penanda dan
+    cabang yang tidak dipakai — teks cabang terpakai tetap di run aslinya (miring/tebal utuh).
+    """
+    ada_lain = m.start(4) != -1
+    if hasil:
+        return [(m.start(0), m.start(3)), (m.end(3), m.end(0))]
+    if ada_lain:
+        return [(m.start(0), m.start(4)), (m.end(4), m.end(0))]
+    return [(m.start(0), m.end(0))]
+
+
+def _hapus_rentang(t_elems: list, rentang: list[tuple[int, int]]) -> None:
+    """Hapus rentang karakter dari teks gabungan <w:t>, tanpa memindahkan teks antar-run."""
+    for awal, akhir in sorted(rentang, reverse=True):
+        posisi = 0
+        for t in t_elems:
+            isi = t.text or ""
+            ujung = posisi + len(isi)
+            a, b = max(awal, posisi), min(akhir, ujung)
+            if a < b:
+                t.text = isi[: a - posisi] + isi[b - posisi:]
+                if t.text != t.text.strip():
+                    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            posisi = ujung
+
+
 def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti) -> None:
     for para in paragraf:
         teks = "".join(t.text or "" for t in para._element.iter(_W_T))
@@ -255,8 +283,7 @@ def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti) -> 
                 teks = teks[: m.start()] + teks[m.end():]
                 continue
             k.hasil = evaluasi(syarat, data) != k.negasi
-            pengganti = ya if k.hasil else (tidak or "")
-            ganti(para, m.group(0), pengganti)
+            _hapus_rentang(list(para._element.iter(_W_T)), _rentang_dibuang(m, k.hasil))
             teks = "".join(t.text or "" for t in para._element.iter(_W_T))
         # Penanda yang tersisa di paragraf berisi teks lain = tidak berpasangan
         sisa = POLA_PENANDA.findall(teks)

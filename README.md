@@ -234,6 +234,9 @@ Tidak ada bangunan di atas tanah.
 Sertifikat hak {{#jika jenis_hak = SHM}}milik{{#lain}}guna bangunan{{/jika}}.
 ```
 
+Hanya penanda dan cabang yang tidak dipakai yang dihapus. Format di dalam
+cabang yang dipakai (mis. istilah Inggris yang dicetak miring) tetap utuh.
+
 Bentuk syarat:
 
 | Syarat | Terpenuhi bila |
@@ -324,8 +327,10 @@ agunan/jaminan utang bank menurut KEPI & SPI. Isinya:
 | `asumsi_khusus` terisi (satu butir per baris) | judul menjadi *Asumsi dan Asumsi Khusus*; `asumsi_khusus_ringkas` ditambahkan di kalimat kesimpulan |
 | `pemilik_hubungan` = "yang dikuasai oleh" / "milik" | sampul, baris Hal, dan footer menyesuaikan (`frasa_judul_penilaian`) |
 | `form_order_nomor` terisi | "form order No. … tanggal … dan" di surat |
-| `pendekatan_penilaian` memuat "biaya" / "pasar" | uraian pendekatan, formula, dan prosedur |
+| `pendekatan_penilaian` memuat "biaya" / "pasar" | uraian pendekatan, formula, dan prosedur. Tanpa kata "biaya" (mis. "pendekatan pasar") = uraian dan prosedur pendekatan pasar untuk tanah saja |
 | `luas_tanah` terisi | bab E.1 Tanah dan "+ Nilai Pasar Tanah" di formula |
+| `luas_bangunan` kosong | uji HBU tanah *as is* ("penggunaan tanah sebagai …") |
+| `keterbatasan_inspeksi` terisi | menggantikan butir b Tingkat Kedalaman Investigasi |
 | `bangunan1_nama` … `bangunan3_nama` | hingga 3 blok bangunan; baris spesifikasi yang kosong hilang |
 | `sarana1_nama` … `sarana4_nama` | hingga 4 sarana pelengkap (luas atau panjang efektif) |
 | `sertifikat` atau `daftar_sertifikat` | satu kalimat sertifikat, atau daftar a., b., … |
@@ -339,6 +344,30 @@ dengan data fiktif:
 
 - sheet *Laporan*: rumah tinggal dan kantor, dengan asumsi khusus
 - sheet *Laporan gudang*: gudang dengan dua bangunan dan tiga sarana pelengkap
+
+### Template laporan lengkap lelang (SPI)
+
+`pustaka/template/LP-SPI-Lelang.docx` adalah laporan untuk properti eks debitur
+yang dikuasai pemohon lelang (pemberi tugas sendiri). Susunannya sama dengan
+template agunan dan semua syarat di tabel atas berlaku. Bedanya:
+
+- istilahnya "nilai likuidasi (*liquidation value*)", bukan "indikasi nilai likuidasi"
+- judul "Ruang Lingkup Penilaian"; resume dan daftar isi memakai jenis obyek
+  ("Rumah Tinggal di …")
+- uraian BPB metode meter persegi lengkap (4 butir *cut off date*) dan penyusutan
+  metode *breakdown*
+
+| Data di lembar kerja | Akibatnya |
+|---|---|
+| `debitur_nama` | baris EKS DEBITUR di sampul dan "(eks debitur atas nama …)" di surat |
+| `kreditur_asal`, `sertifikat_atas_nama`, `bukti_kepemilikan` | kalimat baku "Sesuai informasi dari … sebagai pemohon lelang, … merupakan agunan dari utang … kepada … yang kemudian dibeli oleh …" |
+| `keterangan_lelang` | teks bebas pengganti kalimat baku itu, mis. bila debitur maupun pemohon lelang bukan pemilik |
+
+`pemilik_nama` diisi sama dengan `klien_nama` (untuk sampul, baris Hal, dan
+footer). Contoh fiktifnya ada di `Contoh lembar kerja LP-SPI-Lelang.xlsx`:
+sheet *Laporan* (rumah tinggal), *Laporan tanah* (tanah saja, pendekatan pasar,
+keterangan bebas), dan *Laporan hotel* (beberapa sertifikat, keterbatasan
+inspeksi, sarana pelengkap).
 
 ## Mode placeholder (halaman kedua)
 
