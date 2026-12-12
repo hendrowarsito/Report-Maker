@@ -118,7 +118,14 @@ with tab_pilih:
         hide_index=True,
         width="stretch",
     )
-    if not tersedia:
+    if tersedia:
+        with st.expander(f"Unduh template dari pustaka ({len(tersedia)})"):
+            st.caption("Unduh lalu pakai di **Mode placeholder**. Isi lembar kerja memakai kunci di tab "
+                       "**Kamus data**; daftar (sertifikat, data, batas) cukup ditulis satu butir per baris "
+                       "dengan Alt+Enter di sel Excel.")
+            for f in sorted(FOLDER_TEMPLATE.glob("*.docx")) + sorted(FOLDER_TEMPLATE.glob("*.xlsx")):
+                st.download_button(f"⬇️ {f.name}", f.read_bytes(), file_name=f.name, key=f"unduh_tpl_{f.name}")
+    else:
         st.caption(
             "File template belum disimpan di `pustaka/template/`. Langkah berikutnya: menyimpan "
             "file-file template di sana (atau di Google Drive/server kantor), lalu template terpilih "

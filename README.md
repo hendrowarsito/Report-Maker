@@ -113,7 +113,7 @@ tim QC tanpa mengubah kode (isi saat ini adalah contoh dengan data fiktif):
 - **`kamus_data.xlsx`** — satu daftar nama data baku untuk SEMUA template
   (`nilai_pasar`, `pemegang_hak`, `luas_tanah`, …) beserta label, kelompok,
   tipe, sumber utama, dan **nama lamanya** (`NP_nominal`, `atasnama_sert`, …).
-  Akhiran gaya dibuat otomatis: `_kapital`, `_judul`, `_kecil` (teks) dan
+  Akhiran gaya dibuat otomatis: `_kapital`, `_judul`, `_kecil`, `_awal` (huruf pertama kapital) (teks) dan
   `_kalimat_cap`, `_kalimat`, `_format` (rupiah). Lihat sheet *Aturan nama*.
 - **`katalog_template.xlsx`** — satu baris per file template dengan kriteria
   pemakaiannya (Klien, Tujuan, Dasar nilai, Jenis aset, Standar, Pendekatan;
@@ -170,8 +170,8 @@ yang kosong.
 ### Tim penilai
 
 Master tim memuat satu baris per orang. Kolom **nama** wajib ada. Kolom yang
-umum adalah `inisial`, `mappi`, `rmk`, dan `izin`; kolom lain seperti
-`jabatan` juga boleh. Variasi judul seperti "No. MAPPI" atau "No RMK" dikenali
+umum adalah `inisial`, `mappi`, `rmk`, dan `izin`; untuk laporan POJK juga
+`sttd`, `sttd_tanggal`, `kualifikasi`, `jabatan`, dan `email`. Kolom lain juga boleh. Variasi judul seperti "No. MAPPI" atau "No RMK" dikenali
 otomatis.
 
 Master dimuat lewat secret `DAFTAR_TIM_URL` (Google Sheet yang dibagikan lewat
@@ -185,6 +185,7 @@ template:
 |---|---|
 | Penilai Publik | `penilai_publik_*` |
 | Reviewer | `reviewer_*` |
+| Reviewer 2, Reviewer 3 | `reviewer2_*`, `reviewer3_*` |
 | Surveyor 1 | `surveyor1_*` |
 | Surveyor 2 | `surveyor2_*` |
 
@@ -240,6 +241,7 @@ Bentuk syarat:
 | `kunci` | terisi, yaitu bukan kosong, `-`, `tidak`, atau angka 0 |
 | `kunci = a; b` | sama dengan salah satu (huruf besar/kecil diabaikan) |
 | `kunci != a` | tidak sama |
+| `kunci ~ a; b` | memuat salah satu kata, mis. `pendekatan_penilaian ~ biaya` |
 | `a & b` | semua terpenuhi |
 
 Untuk kebalikannya, pakai `{{#jika_tidak …}}`. Data yang tidak ada dianggap
@@ -249,7 +251,61 @@ Hasil setiap syarat tampil di **Bagian bersyarat** pada langkah ② Periksa.
 Penanda yang salah tulis, misalnya tidak ditutup, ditampilkan sebagai error.
 Penanda itu juga tetap terlihat di dokumen sebagai placeholder yang belum
 terganti. Pemeriksaan format tetap berlaku: dokumen dibandingkan dengan
-template yang bagian bersyaratnya sudah diselesaikan.
+template yang bagian bersyaratnya sudah diselesaikan. Di Kelengkapan Data,
+placeholder yang hanya ada di bagian yang dibuang ditandai ✅ *Bagian
+bersyaratnya dibuang*, jadi tidak perlu diisi.
+
+### Daftar dan baris baru dalam satu sel
+
+Nilai yang ditulis beberapa baris di satu sel Excel (Alt+Enter):
+
+- Bila placeholder berdiri sendiri di satu paragraf, misalnya paragraf
+  bernomor `{{daftar_sertifikat}}`, paragraf itu digandakan: **satu baris jadi
+  satu butir**, dan penomoran a., b., c. berlanjut.
+- Bila placeholder berada di tengah kalimat, setiap baris menjadi pindah baris
+  di paragraf yang sama.
+- Karakter Tab di nilai menjadi tab Word. Contohnya `Utara⇥:⇥Jalan` di
+  `{{batas_tanah}}` akan sejajar dengan tab stop paragrafnya.
+
+### Template laporan lengkap POJK
+
+`pustaka/template/LP-POJK-Properti.docx` adalah satu file laporan penilaian
+properti untuk pasar modal (POJK 28/2021), dari sampul sampai lampiran:
+
+- surat dan ruang lingkup penugasan (14 butir)
+- pernyataan penilai dan halaman tanda tangan
+- daftar isi, daftar istilah, dan resume
+- bab A–E dan lampiran
+
+Format yang sudah diatur:
+
+- Kop surat ada di halaman pertama surat dan pernyataan.
+- Nomor halaman romawi di bagian depan, `A.1`, `B.1`, dan seterusnya di tiap bab.
+- Footer *Penilaian Properti Milik/Atas Nama {{pemilik_nama}}*.
+
+Satu template dipakai untuk beberapa jenis penugasan:
+
+| Data di lembar kerja | Bagian yang muncul |
+|---|---|
+| `pendekatan_penilaian` memuat "pasar" / "biaya" | uraian dan prosedur pendekatan tersebut (bab C dan D) |
+| `luas_tanah` terisi | bab E Tanah (data tanah, site, tata kota, uji HBU) dan asumsi kondisi tanah |
+| `tipe_bangunan` / `rincian_peralatan` terisi | bab E Bangunan / Mesin dan peralatan |
+| `daftar_sertifikat` terisi | daftar sertifikat (a., b., …) dan luas total |
+| `pengguna_nama` kosong | pengguna laporan = pemberi tugas |
+| `kejadian_penting` kosong | kalimat baku "tidak terdapat kejadian penting" |
+| `reviewer2_nama`, `reviewer3_nama`, `surveyor1_nama`, `surveyor2_nama` | blok tanda tangan masing-masing |
+
+Contoh pengisian ada di `pustaka/template/Contoh lembar kerja LP-POJK.xlsx`,
+dengan data fiktif:
+
+- sheet *Laporan*: tanah dengan pendekatan pasar
+- sheet *Laporan bangunan*: bangunan dan peralatan dengan pendekatan biaya
+
+Kedua file bisa diunduh di **Pustaka template → Pilih template**. Ada bagian
+yang tetap ditempel manual, yaitu tabel perhitungan, tabel peralatan, foto,
+dan peta. Tempatnya ditandai kotak kuning *[Tempel … di sini]*. Tinjauan
+ekonomi diambil dari `{{frasa_tinjauan_ekonomi}}` di `pustaka/frasa.xlsx`;
+perbarui setiap bulan.
 
 ## Mode placeholder (halaman kedua)
 

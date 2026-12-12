@@ -62,7 +62,7 @@ from report_maker.terbilang import (
 
 MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 # Akhiran gaya teks: {{klien_nama_kapital}} → kunci dasar klien_nama
-_GAYA = re.compile(r"_(kapital|judul|kecil|cap)$", re.I)
+_GAYA = re.compile(r"_(kapital|judul|kecil|awal|cap)$", re.I)
 
 # =============================================================================
 # Cache — dokumen hanya diproses ulang bila template, data, atau F&R berubah
@@ -543,10 +543,15 @@ ph_cek = dict(placeholders_per_file)
 for k, isi_ph in hasil_frasa.placeholder.items():
     for ph in isi_ph:
         ph_cek.setdefault(ph, []).append(f"via {{{{{k}}}}}")
+# Placeholder yang hanya ada di bagian {{#jika}} yang dibuang tidak perlu diisi
+ph_terpakai: set[str] = set().union(*(_placeholders(_template_kondisi(isi, data_isi)) for isi in template_bytes.values()))
+ph_terpakai |= {ph for k in ph_terpakai for ph in hasil_frasa.placeholder.get(k, ())}
+dibuang = {ph: "Bagian bersyaratnya dibuang" for ph in ph_cek
+           if ph not in ph_terpakai and not data_dict.get(ph)}
 check_df = build_placeholder_check(
     ph_cek, data_excel, data_dict, peringatan_tb, asal_otomatis,
     sumber_lain={k: "Dari daftar proposal" for k in isi_klien}
-    | {k: "Dari master tim" for k in isi_tim} | hasil_frasa.keterangan,
+    | {k: "Dari master tim" for k in isi_tim} | hasil_frasa.keterangan | dibuang,
 )
 if galat_frasa:
     st.warning(galat_frasa)

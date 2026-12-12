@@ -31,10 +31,10 @@ def build_placeholder_check(
     for ph in sorted(placeholders, key=str.lower):
         if ph in peringatan:
             status = f"⚠️ {peringatan[ph]}"
+        elif ph in sumber_lain and not data_final.get(ph):
+            status = f"✅ {sumber_lain[ph]} — sengaja kosong"
         elif ph not in data_final:
             status = "❌ Tidak ada di Excel"
-        elif ph in sumber_lain and not data_final[ph]:
-            status = f"✅ {sumber_lain[ph]} — sengaja kosong"
         elif not data_final[ph]:
             status = "⚠️ Nilai kosong"
         elif ph in asal_otomatis:

@@ -103,7 +103,7 @@ def kebutuhan_kunci(placeholders: set[str]) -> dict[str, str]:
         if dasar:
             # {{NP_kalimat_cap}} → cari angka {{NP_nominal}} bila itu yang dipakai template
             kebutuhan[kunci_sumber(dasar, placeholders)] = "angka"
-        elif (gaya := next((a for a in ("_kapital", "_judul", "_kecil") if ph.lower().endswith(a)
+        elif (gaya := next((a for a in ("_kapital", "_judul", "_kecil", "_awal") if ph.lower().endswith(a)
                             and len(ph) > len(a)), None)):
             # {{alamat_kapital}} → cukup cari {{alamat}}; gayanya dibuat aplikasi
             kebutuhan.setdefault(ph[: -len(gaya)], "teks")

@@ -134,3 +134,33 @@ def test_tanpa_opsi_kondisi_penanda_tidak_disentuh():
     hasil, _, sisa = isi_dokumen(src, {"a": "X"})
     assert _par(hasil) == ["{{#jika a}}", "isi X", "{{/jika}}"]
     assert sisa == []
+
+
+def test_operator_berisi():
+    data = {"pendekatan_penilaian": "pendekatan pasar dan pendekatan biaya"}
+    assert evaluasi("pendekatan_penilaian ~ biaya", data)
+    assert evaluasi("pendekatan_penilaian ~ pendapatan; PASAR", data)
+    assert not evaluasi("pendekatan_penilaian ~ pendapatan", data)
+    assert kunci_syarat("pendekatan_penilaian ~ pasar & luas_tanah") == ["pendekatan_penilaian", "luas_tanah"]
+
+
+def test_nilai_beberapa_baris_jadi_daftar_paragraf_dan_pindah_baris():
+    doc = Document()
+    doc.add_paragraph("Dokumen:")
+    p = doc.add_paragraph(style="List Number")
+    p.add_run("{{daftar_")
+    p.add_run("dokumen}}").bold = True
+    doc.add_paragraph("Alamat: {{alamat}}.")
+    out = BytesIO()
+    doc.save(out)
+    src = out.getvalue()
+    data = {"daftar_dokumen": "SHGB No. 1,\r\n\nSHGB No. 2, dan\nPBB", "alamat": "Jl. A\nJakarta"}
+
+    hasil, teks, sisa = isi_dokumen(src, data, kondisi=True)
+    d = Document(BytesIO(hasil))
+    assert [x.text for x in d.paragraphs] == ["Dokumen:", "SHGB No. 1,", "SHGB No. 2, dan", "PBB", "Alamat: Jl. A\nJakarta."]
+    assert all(x.style.name == "List Number" for x in d.paragraphs[1:4])
+    assert not sisa
+    # Struktur sama dengan template yang sudah diperbanyak; pindah baris dianggap isi teks
+    assert bandingkan_format(src, hasil)
+    assert not bandingkan_format(template_setelah_kondisi(src, data), hasil)

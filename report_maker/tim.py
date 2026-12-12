@@ -21,6 +21,8 @@ from .klien import _nama_kolom, _teks
 PERAN = {
     "penilai_publik": "Penilai Publik",
     "reviewer": "Reviewer",
+    "reviewer2": "Reviewer 2",
+    "reviewer3": "Reviewer 3",
     "surveyor1": "Surveyor 1",
     "surveyor2": "Surveyor 2",
 }
@@ -32,6 +34,8 @@ _SINONIM = {
     "no_rmk": "rmk", "nomor_rmk": "rmk", "no_register": "rmk", "register": "rmk",
     "no_izin": "izin", "nomor_izin": "izin", "izin_penilai": "izin", "no_izin_penilai": "izin",
     "kode": "inisial", "singkatan": "inisial",
+    "no_sttd": "sttd", "nomor_sttd": "sttd", "sttd_no": "sttd", "tanggal_sttd": "sttd_tanggal",
+    "e_mail": "email", "alamat_email": "email",
 }
 
 

@@ -1,4 +1,5 @@
 """Pengisian placeholder dan Find & Replace di dokumen Word (.docx)."""
+import copy
 import re
 import zipfile
 from io import BytesIO
@@ -208,6 +209,71 @@ def apply_find_replace(doc: Document, pairs: list[tuple[str, str]]) -> int:
 # File processing helpers
 # =============================================================================
 
+# =============================================================================
+# Nilai beberapa baris (Alt+Enter di sel Excel)
+# =============================================================================
+
+_W_BR = f"{{{_W_NS}}}br"
+_W_TAB = f"{{{_W_NS}}}tab"
+_W_R = f"{{{_W_NS}}}r"
+_W_TYPE = f"{{{_W_NS}}}type"
+
+
+def _baris(nilai) -> list[str]:
+    return [b.strip() for b in str(nilai).replace("\r", "").split("\n") if b.strip()]
+
+
+def perbanyak_paragraf(doc: Document, data: dict) -> int:
+    """
+    Paragraf yang isinya HANYA satu placeholder bernilai beberapa baris dijadikan
+    satu paragraf per baris — format paragraf (penomoran a./1., inden) ikut,
+    sehingga daftar sertifikat atau daftar dokumen menjadi daftar bernomor.
+    Kembalikan jumlah paragraf yang ditambahkan.
+    """
+    tambah = 0
+    for para in list(iter_all_paragraphs(doc)):
+        teks = "".join(t.text or "" for t in para._element.iter(_W_T)).strip()
+        m = _POLA_PLACEHOLDER.fullmatch(teks)
+        if not m or m.group(1) not in data:
+            continue
+        baris = _baris(data[m.group(1)])
+        if len(baris) < 2:
+            continue
+        ph = m.group(0)
+        sebelum = para._element
+        for b in baris[1:]:
+            salinan = copy.deepcopy(para._element)
+            sebelum.addnext(salinan)
+            _replace_in_para_xml(Paragraph(salinan, para._parent), ph, b)
+            sebelum = salinan
+            tambah += 1
+        _replace_in_para_xml(para, ph, baris[0])
+    return tambah
+
+
+def _baris_baru_jadi_br(doc: Document) -> None:
+    """
+    Sisa baris baru di tengah kalimat → pindah baris (Shift+Enter) di Word, dan
+    karakter tab → tab Word (mis. "Bangunan<TAB>292.748.435" di resume nilai).
+    """
+    for root in bagian_dokumen(doc):
+        for t in list(root.iter(_W_T)):
+            if not t.text or ("\n" not in t.text and "\t" not in t.text):
+                continue
+            potongan = re.split(r"(\n|\t)", t.text.replace("\r", ""))
+            _set_t_text(t, potongan[0])
+            sebelum = t
+            for i in range(1, len(potongan), 2):
+                pemisah = t.makeelement(_W_BR if potongan[i] == "\n" else _W_TAB, {})
+                sebelum.addnext(pemisah)
+                sebelum = pemisah
+                if potongan[i + 1]:
+                    baru = t.makeelement(_W_T, {})
+                    _set_t_text(baru, potongan[i + 1])
+                    sebelum.addnext(baru)
+                    sebelum = baru
+
+
 def placeholders_dari_bytes(docx_bytes: bytes) -> set[str]:
     return collect_placeholders(Document(BytesIO(docx_bytes)))
 
@@ -224,9 +290,11 @@ def template_setelah_kondisi(docx_bytes: bytes, data: dict[str, str]) -> bytes:
     sengaja hilang, selebihnya hanya isi teks yang boleh berubah.
     """
     doc = Document(BytesIO(docx_bytes))
-    if not collect_placeholders(doc, penanda=True) - collect_placeholders(doc):
+    ada_penanda = bool(collect_placeholders(doc, penanda=True) - collect_placeholders(doc))
+    if ada_penanda:
+        terapkan_kondisi(doc, data)
+    if not perbanyak_paragraf(doc, data) and not ada_penanda:
         return docx_bytes
-    terapkan_kondisi(doc, data)
     out = BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -240,14 +308,17 @@ def isi_dokumen(
 ) -> tuple[bytes, str, list[str]]:
     """
     Isi template dengan data lalu terapkan Find & Replace.
-    kondisi=True: selesaikan dulu bagian {{#jika …}}…{{/jika}} dengan data yang sama.
+    kondisi=True: selesaikan dulu bagian {{#jika …}}…{{/jika}} dengan data yang sama,
+    dan jadikan placeholder beberapa baris yang berdiri sendiri satu paragraf per baris.
     Kembalikan (docx hasil, teks untuk preview/cek, placeholder yang tersisa).
     Penanda bersyarat yang tidak terselesaikan ikut dilaporkan sebagai sisa.
     """
     doc = Document(BytesIO(docx_bytes))
     if kondisi:
         terapkan_kondisi(doc, data)
+        perbanyak_paragraf(doc, data)
     replace_placeholders(doc, data)
+    _baris_baru_jadi_br(doc)
     if find_replace_pairs:
         apply_find_replace(doc, list(find_replace_pairs))
     output = BytesIO()
@@ -337,9 +408,18 @@ def bandingkan_format(asli: bytes, hasil: bytes) -> list[str]:
             root = etree.fromstring(data)
         except etree.XMLSyntaxError:
             return data
-        for t in root.iter(_W_T):
-            t.text = None
-            t.attrib.pop(_XML_SPACE, None)
+        # Isi teks diabaikan: elemen <w:t> dan pindah baris biasa (nilai beberapa
+        # baris) dibuang dari kerangka. Run beserta formatnya, pemisah halaman/kolom,
+        # tabel, gambar, dsb. tetap dibandingkan.
+        for t in list(root.iter(_W_T)):
+            t.getparent().remove(t)
+        for br in list(root.iter(_W_BR)):
+            if br.get(_W_TYPE) in (None, "textWrapping"):
+                br.getparent().remove(br)
+        # Tab di dalam run adalah isi teks; tab stop paragraf (w:tabs/w:tab) tetap dibandingkan
+        for tab in list(root.iter(_W_TAB)):
+            if tab.getparent().tag == _W_R:
+                tab.getparent().remove(tab)
         # Daftar jenis isi & relasi: urutannya tidak bermakna (python-docx menyusun ulang)
         if nama == "[Content_Types].xml" or nama.endswith(".rels"):
             anak = sorted(root, key=lambda e: etree.tostring(e, method="c14n"))

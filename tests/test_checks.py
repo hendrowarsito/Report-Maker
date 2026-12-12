@@ -51,3 +51,13 @@ def test_deteksi_baris_awal_lewati_kop():
 
 def test_deteksi_baris_awal_tanpa_key_dikenal():
     assert deteksi_baris_awal(["a", "b"], ["1", "2"], {"zzz"}) == 0
+
+
+def test_placeholder_di_bagian_dibuang_tidak_ditandai_kurang():
+    df = build_placeholder_check(
+        {"pengguna_nama": ["a.docx"], "klien_nama": ["a.docx"]}, {}, {}, {},
+        sumber_lain={"pengguna_nama": "Bagian bersyaratnya dibuang"},
+    )
+    status = dict(zip(df["Placeholder"], df["Status"]))
+    assert status["{{pengguna_nama}}"].startswith("✅ Bagian bersyaratnya dibuang")
+    assert status["{{klien_nama}}"] == "❌ Tidak ada di Excel"

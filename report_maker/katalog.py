@@ -19,7 +19,7 @@ from .docx_engine import isi_dokumen, placeholders_dari_bytes
 KRITERIA = ["Klien", "Tujuan", "Dasar nilai", "Jenis aset", "Standar", "Pendekatan"]
 
 # Akhiran gaya yang boleh ditempel ke kunci baku (lihat sheet "Aturan nama")
-AKHIRAN_GAYA = ["_kalimat_cap", "_kalimat", "_format", "_kapital", "_judul", "_kecil",
+AKHIRAN_GAYA = ["_kalimat_cap", "_kalimat", "_format", "_kapital", "_judul", "_kecil", "_awal",
                 "_terbilang_title", "_terbilang"]
 
 

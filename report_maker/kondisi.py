@@ -17,6 +17,7 @@ Bentuk syarat:
     kunci              terisi (bukan kosong, "-", "tidak", atau angka nol)
     kunci = a; b       sama dengan salah satu (huruf besar/kecil diabaikan)
     kunci != a; b      tidak sama dengan semuanya
+    kunci ~ a; b       memuat salah satu kata/frasa (mis. pendekatan_penilaian ~ pasar)
     syarat & syarat    semua harus terpenuhi
     {{#jika_tidak …}}  kebalikannya
 
@@ -91,7 +92,7 @@ def kunci_syarat(syarat: str) -> list[str]:
     """Nama data yang dipakai syarat: 'a = x & b' → ['a', 'b']."""
     hasil = []
     for bagian in syarat.split("&"):
-        k = re.split(r"!=|=", bagian, maxsplit=1)[0].strip()
+        k = re.split(r"!=|=|~", bagian, maxsplit=1)[0].strip()
         if k and k not in hasil:
             hasil.append(k)
     return hasil
@@ -103,16 +104,18 @@ def evaluasi(syarat: str, data: dict) -> bool:
         return True
     for bagian in syarat.split("&"):
         bagian = bagian.strip()
-        m = re.match(r"^(.+?)\s*(!=|=)\s*(.*)$", bagian)
+        m = re.match(r"^(.+?)\s*(!=|=|~)\s*(.*)$", bagian)
         if not m:
             if not terisi(_cari(data, bagian)):
                 return False
             continue
         kunci, op, pilihan = m.groups()
         nilai = _normal(_cari(data, kunci.strip()))
-        opsi = {_normal(x) for x in pilihan.split(";")}
-        sama = nilai in opsi
-        if (op == "=") != sama:
+        opsi = {_normal(x) for x in pilihan.split(";") if x.strip()}
+        if op == "~":
+            if not any(o in nilai for o in opsi):
+                return False
+        elif (op == "=") != (nilai in opsi):
             return False
     return True
 

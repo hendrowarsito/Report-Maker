@@ -287,7 +287,12 @@ def _judul(teks: str) -> str:
     return " ".join(k[:1].upper() + k[1:] for k in teks.split(" "))
 
 
-_GAYA_TEKS = {"_kapital": str.upper, "_judul": _judul, "_kecil": str.lower, "_cap": str.upper}
+def _awal(teks: str) -> str:
+    """Huruf pertama kapital, sisanya apa adanya: 'untuk menunjang …' → 'Untuk menunjang …'."""
+    return teks[:1].upper() + teks[1:]
+
+
+_GAYA_TEKS = {"_kapital": str.upper, "_judul": _judul, "_kecil": str.lower, "_awal": _awal, "_cap": str.upper}
 
 
 def buat_turunan_gaya(
