@@ -144,3 +144,37 @@ def test_template_baku_terisi_lewat_mode_placeholder():
     _, teks, sisa = isi_dokumen(out.getvalue(), data)
     assert teks == "JL. MAWAR · Rp 151.500.000,00 (SERATUS LIMA PULUH SATU JUTA LIMA RATUS RIBU RUPIAH)"
     assert sisa == []
+
+
+def test_daftar_template_pustaka_label_dan_contoh(tmp_path):
+    from report_maker.katalog import EntriTemplate, Katalog, daftar_template_pustaka
+
+    for nama in ["LP-SPI-Agunan.docx", "LP-POJK-Properti.docx", "Lain.docx", "~$Lain.docx",
+                 "Contoh lembar kerja LP.xlsx", "Contoh lembar kerja LP-SPI-Agunan.xlsx",
+                 "kamus.xlsx"]:
+        (tmp_path / nama).write_bytes(b"x")
+    katalog = Katalog(
+        [EntriTemplate("SPI", "lp-spi-agunan.docx", "Laporan agunan", 1, {}, "", "Aktif", ""),
+         EntriTemplate("D", "Lain.docx", "Draf", 1, {}, "", "Draft", "")],
+        {}, [],
+    )
+    hasil = {t.nama: t for t in daftar_template_pustaka(tmp_path, katalog)}
+
+    assert set(hasil) == {"LP-SPI-Agunan.docx", "LP-POJK-Properti.docx", "Lain.docx"}
+    assert hasil["LP-SPI-Agunan.docx"].label == "Laporan agunan — LP-SPI-Agunan.docx"
+    assert hasil["LP-SPI-Agunan.docx"].contoh.name == "Contoh lembar kerja LP-SPI-Agunan.xlsx"
+    assert hasil["LP-POJK-Properti.docx"].contoh.name == "Contoh lembar kerja LP.xlsx"
+    assert hasil["Lain.docx"].label == "Lain.docx"           # entri Draft tidak dipakai labelnya
+    assert hasil["Lain.docx"].contoh is None
+
+
+def test_daftar_template_pustaka_bawaan_punya_contoh():
+    from pathlib import Path
+    from report_maker.katalog import daftar_template_pustaka, muat_katalog
+
+    folder = Path(__file__).resolve().parent.parent / "pustaka"
+    katalog = muat_katalog((folder / "katalog_template.xlsx").read_bytes())
+    hasil = daftar_template_pustaka(folder / "template", katalog)
+    assert hasil and all(t.contoh is not None for t in hasil)
+    assert all(" — " in t.label for t in hasil)
+    assert daftar_template_pustaka(folder / "tidak-ada") == []

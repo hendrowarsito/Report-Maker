@@ -346,6 +346,15 @@ Alur sebelumnya, untuk template berisi placeholder `{{...}}`: Upload →
 Periksa → Sesuaikan dengan AI → Unduh. Penjelasan di bawah berlaku untuk
 halaman ini.
 
+**Template laporan** bisa diambil dengan dua cara:
+
+- **Dari pustaka** — pilih template baku yang tersimpan di `pustaka/template/`
+  (mis. *Laporan lengkap (agunan) — LP-SPI-Agunan.docx*); tidak perlu upload.
+  Labelnya diambil dari kolom *Bagian* di katalog. Tombol unduh contoh lembar
+  kerja pasangannya (`Contoh lembar kerja <awalan nama template>.xlsx`) muncul
+  di bawah pilihan. Template baru cukup ditambahkan ke folder itu di repo.
+- **Upload sendiri** — template .docx milik Anda (hanya untuk sesi ini).
+
 ## Sumber data: dua cara
 
 ### 1. Baca langsung dari lembar kerja (tanpa sheet Laporan)

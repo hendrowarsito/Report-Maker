@@ -120,7 +120,8 @@ with tab_pilih:
     )
     if tersedia:
         with st.expander(f"Unduh template dari pustaka ({len(tersedia)})"):
-            st.caption("Unduh lalu pakai di **Mode placeholder**. Isi lembar kerja memakai kunci di tab "
+            st.caption("Di **Mode placeholder** template ini bisa langsung dipilih tanpa upload "
+                       "(Template laporan → Dari pustaka); unduh di sini bila ingin membukanya di Word. Isi lembar kerja memakai kunci di tab "
                        "**Kamus data**; daftar (sertifikat, data, batas) cukup ditulis satu butir per baris "
                        "dengan Alt+Enter di sel Excel.")
             for f in sorted(FOLDER_TEMPLATE.glob("*.docx")) + sorted(FOLDER_TEMPLATE.glob("*.xlsx")):

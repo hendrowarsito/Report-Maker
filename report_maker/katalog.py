@@ -11,6 +11,7 @@ Fase 1 — pustaka template:
 import re
 from dataclasses import dataclass, field
 from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
 
@@ -255,3 +256,50 @@ def nama_file_cocok(nama: str, tersedia: list[str]) -> str | None:
     """Cari file template yang tersedia (abaikan huruf besar/kecil & spasi ganda)."""
     norm = lambda s: re.sub(r"\s+", " ", s).strip().casefold()
     return next((f for f in tersedia if norm(f) == norm(nama)), None)
+
+
+# =============================================================================
+# File template yang tersimpan di pustaka
+# =============================================================================
+
+AWALAN_CONTOH = "contoh lembar kerja "
+
+
+@dataclass
+class TemplatePustaka:
+    berkas: Path
+    label: str
+    contoh: Path | None = None          # contoh lembar kerja pasangannya
+
+    @property
+    def nama(self) -> str:
+        return self.berkas.name
+
+
+def daftar_template_pustaka(folder: Path, katalog: Katalog | None = None) -> list[TemplatePustaka]:
+    """
+    Template .docx di folder pustaka, berlabel bagian laporan dari katalog, beserta
+    contoh lembar kerjanya: "Contoh lembar kerja X.xlsx" dipasangkan ke template
+    yang namanya diawali X (awalan terpanjang menang).
+    """
+    if not folder.is_dir():
+        return []
+    contoh = {
+        f.stem[len(AWALAN_CONTOH):].casefold(): f
+        for f in folder.glob("*.xlsx")
+        if f.stem.casefold().startswith(AWALAN_CONTOH)
+    }
+    tersedia = []
+    for f in sorted(folder.glob("*.docx")):
+        if f.name.startswith("~$"):                 # file kunci Word
+            continue
+        entri = next(
+            (t for t in (katalog.template if katalog else [])
+             if nama_file_cocok(t.nama_file, [f.name]) and t.status.lower() == "aktif"),
+            None,
+        )
+        label = f"{entri.bagian} — {f.name}" if entri and entri.bagian else f.name
+        cocok_contoh = [k for k in contoh if f.stem.casefold().startswith(k)]
+        pasangan = contoh[max(cocok_contoh, key=len)] if cocok_contoh else None
+        tersedia.append(TemplatePustaka(f, label, pasangan))
+    return tersedia

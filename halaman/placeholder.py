@@ -4,6 +4,7 @@ import os
 import re
 import zipfile
 from io import BytesIO
+from pathlib import Path
 
 import anthropic
 import pandas as pd
@@ -18,6 +19,7 @@ from report_maker.checks import (
     check_value_consistency_table,
     deteksi_baris_awal,
 )
+from report_maker.katalog import daftar_template_pustaka, muat_katalog
 from report_maker.docx_engine import (
     bandingkan_format,
     highlight_placeholders,
@@ -128,6 +130,24 @@ def _periksa_lk(xlsx_bytes: bytes) -> list[Hasil]:
     return periksa_lembar_kerja(xlsx_bytes)
 
 
+FOLDER_TEMPLATE = Path(__file__).resolve().parent.parent / "pustaka" / "template"
+FILE_KATALOG = FOLDER_TEMPLATE.parent / "katalog_template.xlsx"
+
+
+@st.cache_data(show_spinner=False)
+def _katalog(isi: bytes):
+    return muat_katalog(isi)
+
+
+def _template_pustaka():
+    """Template baku di pustaka; daftar file dibaca ulang tiap rerun agar ikut perubahan repo."""
+    try:
+        katalog = _katalog(FILE_KATALOG.read_bytes())
+    except Exception:
+        katalog = None
+    return daftar_template_pustaka(FOLDER_TEMPLATE, katalog)
+
+
 def _api_key_tersimpan() -> str:
     """API key dari .streamlit/secrets.toml atau variabel lingkungan, bila ada."""
     try:
@@ -146,9 +166,44 @@ def _api_key_tersimpan() -> str:
 # ---------------------------------------------------------------------------
 st.subheader("① Upload")
 col_word, col_excel = st.columns(2)
-word_files = col_word.file_uploader(
-    "Template Laporan (.docx)", type=["docx"], accept_multiple_files=True
+
+SUMBER_PUSTAKA = "Dari pustaka"
+SUMBER_UPLOAD = "Upload sendiri"
+pustaka_tersedia = _template_pustaka()
+sumber_template = col_word.radio(
+    "Template laporan",
+    [SUMBER_PUSTAKA, SUMBER_UPLOAD] if pustaka_tersedia else [SUMBER_UPLOAD],
+    horizontal=True,
+    key="sumber_template",
+    help="**Dari pustaka**: template baku yang tersimpan di aplikasi (`pustaka/template/`) — "
+         "tidak perlu upload.  \n**Upload sendiri**: template .docx milik Anda.",
 )
+templates_masuk: dict[str, bytes] = {}
+if sumber_template == SUMBER_PUSTAKA:
+    per_label = {t.label: t for t in pustaka_tersedia}
+    terpilih = col_word.multiselect(
+        "Pilih template",
+        list(per_label),
+        key="template_pustaka",
+        placeholder="Pilih template dari pustaka",
+        label_visibility="collapsed",
+    )
+    for label in terpilih:
+        t = per_label[label]
+        templates_masuk[t.nama] = t.berkas.read_bytes()
+        if t.contoh:
+            col_word.download_button(
+                f"⬇️ {t.contoh.name}",
+                t.contoh.read_bytes(),
+                file_name=t.contoh.name,
+                key=f"contoh_{t.nama}",
+                help="Contoh lembar kerja berdata fiktif — salin, isi sheet Laporan, lalu upload di kanan.",
+            )
+else:
+    for wf in col_word.file_uploader(
+        "Template Laporan (.docx)", type=["docx"], accept_multiple_files=True
+    ) or []:
+        templates_masuk[wf.name] = wf.getvalue()
 excel_file = col_excel.file_uploader("Lembar Kerja (.xlsx)", type=["xlsx"])
 
 MODE_PETA = "Baca langsung dari lembar kerja"
@@ -267,15 +322,18 @@ with st.expander("Panduan placeholder"):
     )
     st.caption("Key sumber diformat ribuan hanya bila salah satu akhiran dipakai.")
 
-if not (word_files and excel_file):
-    st.info("Upload template Word dan lembar kerja Excel untuk melanjutkan.")
+if not (templates_masuk and excel_file):
+    st.info(
+        "Pilih template dari pustaka (atau upload template Word) dan upload lembar kerja Excel "
+        "untuk melanjutkan."
+    )
     st.stop()
 
 
 # ---------------------------------------------------------------------------
 # Pindai placeholder template
 # ---------------------------------------------------------------------------
-template_bytes = {wf.name: wf.getvalue() for wf in word_files}
+template_bytes = templates_masuk
 placeholders_per_file: dict[str, list[str]] = {}
 for nama, isi in template_bytes.items():
     for ph in _placeholders(isi):
