@@ -308,6 +308,26 @@ Formulir mengelompokkan isian per obyek (*Obyek 1*, *Obyek 2*, …). Multi obyek
 SPI; kapal dan POJK tetap satu obyek (pemeriksaan ② mengingatkan, juga bila ada obyek tanpa `obyek<i>_np_*`).
 Contoh fiktif: sheet *Laporan multi obyek*.
 
+### Laporan mesin saja
+
+Bila yang dinilai hanya mesin dan peralatan (dan/atau kendaraan), tanpa tanah dan bangunan, pilih *Jenis obyek* =
+*Mesin & peralatan (tanpa tanah/bangunan)* di profil (`jenis_obyek` = `mesin`). Hasilnya:
+
+- Judul sampul **LAPORAN PENILAIAN MESIN DAN PERALATAN**; baris Hal dan footer menjadi "Penilaian Mesin dan
+  Peralatan yang Dikuasai oleh/Milik …". Surat, bab B, dan ringkasan menyebut "aset", bukan "properti".
+- Ringkasan: baris *Penggunaan Tertinggi dan Terbaik* dan *Peruntukan Tata Kota* diganti **Premis Nilai**
+  (`premis_mesin`: "terpasang dan digunakan di lokasi (in-use/in situ)" atau "dipindahkan dari lokasi
+  (in-exchange/removal)"). Paragraf premis nilai juga muncul di surat dan bab B (`alasan_premis_mesin` opsional).
+- Asumsi tentang tanah, tata kota, dan sertifikat diganti asumsi mesin: tanpa uji kinerja, kondisi saat inspeksi,
+  identifikasi dari daftar aset, dokumen kepemilikan berupa faktur/daftar aset/BPKB.
+- Bab D: prosedur BPB per m² bangunan hilang; yang tersisa modul *Penilaian Mesin dan Peralatan* (pendekatan biaya,
+  atau pendekatan pasar bila `pendekatan_penilaian` tanpa kata "biaya") beserta indikasi nilai likuidasi.
+- `komponen_biaya` otomatis dari komponen yang bernilai selain tanah (mis. "mesin dan peralatan").
+- Formulir tidak memuat isian tanah, sertifikat, tata kota, dan bangunan. Standar laporan SPI, satu obyek.
+
+Teks premis dan asumsi mesin masih **draf, perlu QC**. Pemeriksaan ② mengingatkan bila `jenis_obyek` = mesin tetapi
+ada data tanah/bangunan, atau belum ada `rincian_peralatan`/`np_peralatan`. Contoh fiktif: sheet *Laporan mesin saja*.
+
 ### Daftar dan baris baru dalam satu sel
 
 Nilai yang ditulis beberapa baris di satu sel Excel (Alt+Enter):
@@ -428,10 +448,11 @@ menjadi **satu file**. Model laporannya dipilih dengan dua isian profil:
 | `jenis_obyek` / `standar_laporan` | Hasilnya |
 |---|---|
 | `properti` (atau kosong) / `SPI` (atau kosong) | laporan properti SPI — diatur lagi oleh `tujuan_penugasan` di bawah |
+| `mesin` / `SPI` | laporan mesin & peralatan saja, tanpa tanah/bangunan (lihat *Laporan mesin saja* di bawah) |
 | `kapal` / `SPI` | sama persis dengan `LP-SPI-Kapal.docx` (lihat bagian kapal di bawah); `pemilik_nama` otomatis = `klien_nama` |
 | `properti` / `SPI + POJK` | sama persis dengan `LP-POJK-Properti.docx` (pasar modal); resume tanpa kolom likuidasi |
 
-Format POJK hanya untuk properti: pemeriksaan ② menandai kombinasi kapal + POJK. Pemisah
+Format POJK hanya untuk properti: pemeriksaan ② menandai kombinasi kapal/mesin + POJK. Pemisah
 section yang hanya ada di salah satu model ikut dibuang bila tata letaknya sama dengan section
 berikutnya, sehingga jumlah section dan penomoran halaman sama dengan template lama.
 
@@ -477,7 +498,7 @@ maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsi
 pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
-pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan sewa*, *Laporan tanaman*, *Laporan multi obyek*, *Laporan POJK*,
+pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan mesin saja*, *Laporan sewa*, *Laporan tanaman*, *Laporan multi obyek*, *Laporan POJK*,
 *Laporan POJK bangunan*, *Laporan kapal*, dan *Laporan kapal tug boat*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)

@@ -98,7 +98,7 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         if "jenis_obyek" in ada:
             pf.jenis_obyek = JENIS_OBYEK[e1.selectbox("Jenis obyek", list(JENIS_OBYEK), key="profil_jenis")]
         if "standar_laporan" in ada:
-            if pf.jenis_obyek == "kapal":
+            if pf.jenis_obyek in ("kapal", "mesin"):
                 e2.caption("Standar laporan: SPI (format POJK hanya untuk properti).")
             else:
                 pf.standar = STANDAR[e2.selectbox("Standar laporan", list(STANDAR), key="profil_standar")]
@@ -119,6 +119,14 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         pf.pendekatan = "" if pilih == lain else pilih
     if pf.jenis_obyek == "kapal":       # bangunan, sarana, tanaman, mesin & kendaraan hanya untuk properti
         pf.bangunan = 0
+        return pf, data_profil(pf, keb.syarat)[2]
+    if pf.jenis_obyek == "mesin":       # mesin & peralatan saja: tanpa tanah, bangunan, sarana, tanaman
+        pf.bangunan = 0
+        d1, d2, _ = st.columns(3)
+        if "rincian_peralatan" in ada:
+            pf.peralatan = d1.toggle("Ada mesin/peralatan", value=True, key="profil_peralatan_m")
+        if "rincian_kendaraan" in ada:
+            pf.kendaraan = d2.toggle("Ada kendaraan", value=False, key="profil_kendaraan")
         return pf, data_profil(pf, keb.syarat)[2]
     # template dengan {{#ulang …}}: jumlah bebas; template lama: sebanyak kunci bangunanN_/saranaN_
     n_bgn = MAKS_ULANG_PROFIL if "jumlah_bangunan" in ada else (

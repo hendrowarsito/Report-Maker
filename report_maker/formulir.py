@@ -110,7 +110,8 @@ TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang",
           "Pelaporan keuangan (nilai wajar)": "pelaporan keuangan", "Penentuan sewa (nilai sewa pasar)": "sewa",
           "Transaksi / umum": "transaksi"}
 TUJUAN_LIKUIDASI = {"jaminan", "lelang"}      # tujuan yang lazim memakai nilai likuidasi
-JENIS_OBYEK = {"Properti (tanah & bangunan)": "properti", "Kapal": "kapal"}
+JENIS_OBYEK = {"Properti (tanah & bangunan)": "properti", "Mesin & peralatan (tanpa tanah/bangunan)": "mesin",
+               "Kapal": "kapal"}
 STANDAR = {"SPI": "SPI", "SPI + POJK (pasar modal)": "SPI + POJK"}
 
 PILIHAN = {
@@ -126,6 +127,8 @@ PILIHAN = {
     "metode_pendapatan": ["kapitalisasi langsung (direct capitalization)",
                           "arus kas terdiskonto (discounted cash flow/DCF)"],
     "pemilik_hubungan": ["yang dikuasai oleh", "milik"],
+    "premis_mesin": ["terpasang dan digunakan di lokasi (in-use/in situ)",
+                     "dipindahkan dari lokasi (in-exchange/removal)"],
     "periode_sewa": ["per tahun", "per bulan"],
     "metode_tanaman": ["pendekatan biaya (biaya pembangunan tanaman)",
                        "pendekatan pendapatan (arus kas terdiskonto hasil produksi)"],
@@ -155,9 +158,14 @@ class Profil:
     peralatan: bool = False
     kendaraan: bool = False
     tanaman: bool = False
-    jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / kapal)
+    jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / mesin / kapal)
     standar: str = "SPI"              # nilai standar_laporan (SPI / SPI + POJK)
     obyek: int = 1                    # jumlah obyek (≥ 2: laporan multi obyek, blok {{#ulang obyek}})
+
+
+# Kunci tanah yang menjadi syarat bagian laporan — dikosongkan di profil laporan mesin saja
+TANAH_PROFIL = {"luas_tanah", "sertifikat", "daftar_sertifikat", "jumlah_sertifikat", "zonasi", "kdb",
+                "sumber_tata_kota", "sifat_tanah", "hbu_uraian"}
 
 
 def kunci_profil(syarat: set[str]) -> set[str]:
@@ -191,7 +199,7 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
         if f"jumlah_{a}" in hanya:
             hanya |= {f"{a}{i}_nama" for i in range(1, MAKS_ULANG + 1)}
     # Multi obyek: obyek1_ … obyekN_, masing-masing dengan jumlah bangunan & sarana yang sama dengan profil
-    obyek = profil.obyek if profil.jenis_obyek != "kapal" and "pojk" not in profil.standar.lower() else 1
+    obyek = profil.obyek if profil.jenis_obyek == "properti" and "pojk" not in profil.standar.lower() else 1
     data["multi_obyek"] = ya(obyek >= 2)
     if "jumlah_obyek" in hanya:
         data["jumlah_obyek"] = str(obyek)
@@ -200,6 +208,11 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
                 data[f"jumlah_obyek{o}_{a}"] = str(n)
                 data |= {f"obyek{o}_{a}{i}_nama": ya(i <= n) for i in range(1, MAKS_ULANG + 1)}
         hanya |= {k for k in data if k.startswith(("jumlah_obyek", "obyek"))}
+    if profil.jenis_obyek == "mesin":          # mesin & peralatan saja: bagian tanah & tata kota hilang
+        ada = {k for s in syarat for k in kunci_syarat(s)}
+        tanah = {k for k in TANAH_PROFIL | {f"obyek1_{k}" for k in TANAH_PROFIL} if k in ada}
+        data |= dict.fromkeys(tanah, "")
+        hanya |= tanah
     if not profil.pendekatan:
         hanya.discard("pendekatan_penilaian")
     isian = {k: data[k] for k in ("tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian",
@@ -347,6 +360,8 @@ def susun_formulir(
             if k == "sarana" and not ({"sarana1_nama"} & dasar):
                 continue
             if k == "bangunan" and not ({"luas_bangunan", "bangunan1_nama"} & dasar):
+                continue
+            if k == "tanah" and "luas_tanah" not in dasar:
                 continue
             if k == "peralatan" and not ({"rincian_peralatan"} & dasar):
                 continue

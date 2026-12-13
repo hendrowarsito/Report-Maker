@@ -188,6 +188,12 @@ def lengkapi_otomatis(
             if awal == "nl" and nl_turunan:
                 asal += f" (nl = np × (1 − {_isi(d, 'diskon_likuidasi')}))"
             set_(total, str(round(jumlah)), asal)
+    # Komponen yang dinilai dengan pendekatan biaya (selain tanah): "bangunan dan mesin dan peralatan"
+    if "komponen_biaya" in dibutuhkan:
+        ada = [label.lower() for k, label, _ in KOMPONEN
+               if k != "tanah" and (_angka(d, f"np_{k}") is not None
+                                    or any(_angka(d, f"obyek{i}_np_{k}") is not None for i in indeks_obyek(d)))]
+        set_("komponen_biaya", gabung_dan(ada), "komponen bernilai selain tanah (np_<komponen>)")
     # Nilai dalam US$ (laporan kapal): likuidasi dari diskon, padanan Rupiah = US$ × kurs
     if diskon is not None and (n := _angka(d, "nilai_pasar_usd")) is not None:
         set_("nilai_likuidasi_usd", str(round(n * (1 - diskon))),
@@ -399,14 +405,23 @@ def periksa_isian(
         saklar.append(f"`tujuan_penugasan` = “{tujuan}” — gunakan 'jaminan', 'lelang', 'pelaporan keuangan', "
                       "'sewa', atau 'transaksi'; selain itu laporan memakai teks jaminan")
     jenis = _isi(data, "jenis_obyek").lower()
-    if jenis and jenis not in ("properti", "kapal"):
-        saklar.append(f"`jenis_obyek` = “{jenis}” — gunakan 'properti' atau 'kapal'; selain itu laporan "
+    if jenis and jenis not in ("properti", "mesin", "kapal"):
+        saklar.append(f"`jenis_obyek` = “{jenis}” — gunakan 'properti', 'mesin', atau 'kapal'; selain itu laporan "
                       "memakai teks properti")
-    if jenis == "kapal" and "pojk" in _isi(data, "standar_laporan").lower():
-        saklar.append("`jenis_obyek` = kapal tidak bisa digabung dengan `standar_laporan` SPI + POJK — "
+    if jenis == "mesin":
+        ada_tanah = [k for k in ("luas_tanah", "np_tanah", "np_bangunan", "bangunan1_nama") if _isi(data, k)]
+        if ada_tanah:
+            saklar.append("`jenis_obyek` = mesin (mesin & peralatan saja) tetapi ada data tanah/bangunan ("
+                          + ", ".join(f"`{k}`" for k in ada_tanah) + ") — pakai 'properti' bila tanah/bangunan "
+                          "ikut dinilai")
+        if not any(_isi(data, k) for k in ("np_peralatan", "np_kendaraan", "rincian_peralatan", "rincian_kendaraan")):
+            saklar.append("`jenis_obyek` = mesin tetapi belum ada `rincian_peralatan`/`np_peralatan` "
+                          "(atau kendaraan)")
+    if jenis in ("kapal", "mesin") and "pojk" in _isi(data, "standar_laporan").lower():
+        saklar.append(f"`jenis_obyek` = {jenis} tidak bisa digabung dengan `standar_laporan` SPI + POJK — "
                       "format POJK hanya untuk properti; isi `standar_laporan` = SPI")
     if _isi(data, "multi_obyek"):
-        if jenis == "kapal" or "pojk" in _isi(data, "standar_laporan").lower():
+        if jenis in ("kapal", "mesin") or "pojk" in _isi(data, "standar_laporan").lower():
             saklar.append("Laporan multi obyek (obyek1_, obyek2_, …) baru tersedia untuk properti dengan standar "
                           "SPI — laporan kapal/POJK memakai satu obyek")
         tanpa = [str(i) for i in indeks_obyek(data)
