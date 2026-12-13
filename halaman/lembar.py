@@ -125,13 +125,18 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0))
     n_srn = MAKS_ULANG_PROFIL if "jumlah_sarana" in ada else sum(1 for k in ada if k.startswith("sarana"))
     d1, d2, d3 = st.columns(3)
+    if "jumlah_obyek" in ada and "pojk" not in pf.standar.lower():
+        pf.obyek = int(d1.number_input("Jumlah obyek", 1, MAKS_ULANG_PROFIL, value=1, key="profil_obyek",
+                                       help="≥ 2: satu laporan untuk beberapa obyek (lokasi/sertifikat berbeda) — "
+                                            "tabel nilai per obyek, resume per obyek, dan bab E diulang per obyek."))
+    per = " per obyek" if pf.obyek >= 2 else ""
     if n_bgn:
         maks = n_bgn if "jumlah_bangunan" in ada else (min(n_bgn, MAKS_BANGUNAN) if n_bgn > 1 else 1)
-        pf.bangunan = int(d1.number_input("Jumlah bangunan", 0, maks,
+        pf.bangunan = int(d1.number_input("Jumlah bangunan" + per, 0, maks,
                                           value=1, key="profil_bangunan"))
     if n_srn:
         maks = n_srn if "jumlah_sarana" in ada else min(n_srn, MAKS_SARANA)
-        pf.sarana = int(d2.number_input("Jumlah sarana pelengkap", 0, maks, value=1,
+        pf.sarana = int(d2.number_input("Jumlah sarana pelengkap" + per, 0, maks, value=1,
                                         key="profil_sarana"))
     if "rincian_peralatan" in ada:
         pf.peralatan = d3.toggle("Ada mesin/peralatan", value=False, key="profil_peralatan")

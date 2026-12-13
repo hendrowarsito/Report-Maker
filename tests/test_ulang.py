@@ -95,3 +95,41 @@ def test_induk_tanpa_batas_bangunan_dan_sarana():
     assert all(f"Gedung Contoh {i}" in teks for i in range(1, 6))
     assert all(f"Sarana Contoh {i}" in teks for i in range(1, 7))
     assert "{{#ulang" not in teks and "{{/ulang" not in teks
+
+
+TPL_BERSARANG = _docx("{{#ulang obyek}}", "Obyek {{obyek_no}}: {{obyek_nama}}", "{{#ulang obyek_bangunan}}",
+                      "{{obyek_no}}.{{obyek_bangunan_no}} {{obyek_bangunan_nama}}", "{{/ulang}}", "{{/ulang}}")
+
+
+def test_ulang_bersarang():
+    data = {"obyek1_nama": "Rumah", "obyek1_bangunan1_nama": "Rumah induk", "obyek1_bangunan2_nama": "Paviliun",
+            "obyek2_nama": "Gudang", "obyek2_bangunan1_nama": "Gudang utama"}
+    out, _, sisa = isi_dokumen(TPL_BERSARANG, data, (), kondisi=True)
+    assert [t for t in _teks(out) if t] == ["Obyek 1: Rumah", "1.1 Rumah induk", "1.2 Paviliun", "Obyek 2: Gudang",
+                                            "2.1 Gudang utama"]
+    assert sisa == []
+    assert placeholders_dari_bytes(TPL_BERSARANG) == {"obyek1_nama", "obyek1_bangunan1_nama"}
+    assert pindai_kondisi(TPL_BERSARANG).galat == []
+    # profil: blok luar diperluas, blok dalam (jumlahnya per obyek) dibiarkan
+    dua = _teks(template_setelah_kondisi(TPL_BERSARANG, {"jumlah_obyek": "2"}, {"jumlah_obyek"}))
+    assert "{{#ulang obyek1_bangunan}}" in dua and "{{#ulang obyek2_bangunan}}" in dua
+
+
+def test_sheet_bangunan_per_obyek():
+    wb = openpyxl.Workbook()
+    wb.active.title = "Obyek"
+    wb.active.append(["nama", "obyek_alamat"])
+    wb.active.append(["Rumah", "Jl. Contoh 1"])
+    wb.active.append(["Gudang", "Jl. Contoh 2"])
+    ws = wb.create_sheet("Bangunan")
+    ws.append(["obyek", "nama"])
+    ws.append([1, "Rumah induk"])
+    ws.append([2, "Gudang utama"])
+    ws.append([1, "Paviliun"])
+    ws.append([None, "Tanpa obyek"])
+    buf = BytesIO()
+    wb.save(buf)
+    hasil = baca_tabel_ulang(buf.getvalue(), {"bangunan", "obyek"})
+    assert hasil == {"obyek1_nama": "Rumah", "obyek1_alamat": "Jl. Contoh 1", "obyek2_nama": "Gudang",
+                     "obyek2_alamat": "Jl. Contoh 2", "obyek1_bangunan1_nama": "Rumah induk",
+                     "obyek1_bangunan2_nama": "Paviliun", "obyek2_bangunan1_nama": "Gudang utama"}

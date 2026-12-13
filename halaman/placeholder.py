@@ -41,7 +41,7 @@ from report_maker.docx_engine import (
     ulang_dari_bytes,
 )
 from report_maker.frasa import isi_frasa, kebutuhan_frasa
-from report_maker.kondisi import LaporanKondisi, evaluasi, jumlah_ulang, kunci_syarat
+from report_maker.kondisi import LaporanKondisi, evaluasi, kunci_syarat, perluas_indeks
 from report_maker.lembar_kerja import (
     KEYAKINAN,
     Pemetaan,
@@ -93,7 +93,7 @@ def _isi(docx_bytes: bytes, data: dict, pairs: tuple, kondisi: bool = False) -> 
 
 @st.cache_data(show_spinner=False, max_entries=20)
 def _ulang(docx_bytes: bytes) -> set[str]:
-    return ulang_dari_bytes(docx_bytes)
+    return ulang_dari_bytes(docx_bytes, bersarang=True)
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -587,9 +587,9 @@ else:
 awalan_tabel = frozenset().union(*(_ulang(isi) for isi in template_bytes.values()))
 if tabel_ulang := _tabel_ulang(excel_file.getvalue(), awalan_tabel):
     data_excel = {**tabel_ulang, **data_excel}      # kunci di sheet utama tetap diutamakan
-    st.caption("Sheet tabel dibaca: " + ", ".join(
-        f"**{a.title()}** ({jumlah_ulang(a, tabel_ulang)} baris)" for a in sorted(awalan_tabel)
-        if jumlah_ulang(a, tabel_ulang)))
+    baris_tabel = {a: len({m.group(0) for k in tabel_ulang if (m := re.match(rf"(?:obyek\d+_)?{a}\d+_", k))})
+                   for a in sorted(awalan_tabel)}
+    st.caption("Sheet tabel dibaca: " + ", ".join(f"**{a.title()}** ({n} baris)" for a, n in baris_tabel.items() if n))
 
 # -- Data lembar kerja harus benar-benar terbaca: tanpa ini laporan hanya berisi kalimat baku --
 dibutuhkan = ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
@@ -653,11 +653,7 @@ isi_otomatis = lengkapi_otomatis(data_sumber, dibutuhkan, format_spi="nilai_liku
 data_sumber.update({k: t.nilai for k, t in isi_otomatis.items()})
 
 # Placeholder di blok berulang dipindai sebagai salinan pertama (bangunan1_…): salinan lain ikut dibuatkan turunan
-ph_turunan = set(ph_efektif)
-for a in awalan_tabel:
-    pola_1 = re.compile(rf"{a}1_(.+)")
-    ph_turunan |= {f"{a}{i}_{m.group(1)}" for ph in ph_efektif if (m := pola_1.fullmatch(ph))
-                   for i in range(2, jumlah_ulang(a, data_sumber) + 1)}
+ph_turunan = perluas_indeks(set(ph_efektif), data_sumber, set(awalan_tabel))
 # Buat terbilang otomatis dari akhiran nama placeholder
 auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, ph_turunan)
 # Gaya teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}

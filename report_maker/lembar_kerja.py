@@ -69,6 +69,8 @@ def baca_tabel_ulang(xlsx_bytes: bytes, awalan: set[str]) -> dict[str, str]:
     baris 1 = nama kolom ("nama", "konstruksi", … atau "bangunan_nama"), satu baris per bangunan.
     Hasilnya kunci berindeks: baris ke-2 sheet Bangunan kolom "nama" → bangunan1_nama.
     Baris kosong dilewati.
+    Laporan multi obyek (blok {{#ulang obyek}}): sheet "Obyek" satu baris per obyek (obyek1_alamat, …);
+    sheet Bangunan/Sarana dengan kolom "obyek" (nomor obyek) → obyek1_bangunan1_nama, obyek1_bangunan2_nama, …
     """
     hasil: dict[str, str] = {}
     if not awalan:
@@ -84,13 +86,20 @@ def baca_tabel_ulang(xlsx_bytes: bytes, awalan: set[str]) -> dict[str, str]:
                 continue
             kolom = [re.sub(rf"^{re.escape(a)}\d*_", "", format_nilai(k).strip().lower().replace(" ", "_"))
                      if k is not None else "" for k in baris[0]]
-            n = 0
+            per_obyek = "obyek" in kolom and "obyek" in awalan and a != "obyek"
+            n: dict[str, int] = {}
             for r in baris[1:]:
                 isi = {k: format_nilai(v, f"{a}_{k}") for k, v in zip(kolom, r) if k and v not in (None, "")}
+                depan = ""
+                if per_obyek:
+                    no = re.sub(r"\D", "", str(isi.pop("obyek", "")).split(",")[0].split(".")[0])
+                    if not no:
+                        continue
+                    depan = f"obyek{int(no)}_"
                 if not any(str(v).strip() for v in isi.values()):
                     continue
-                n += 1
-                hasil.update({f"{a}{n}_{k}": v for k, v in isi.items()})
+                n[depan] = n.get(depan, 0) + 1
+                hasil.update({f"{depan}{a}{n[depan]}_{k}": v for k, v in isi.items()})
     finally:
         wb.close()
     return hasil

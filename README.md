@@ -277,10 +277,36 @@ yang sama (boleh di dalam sel tabel). Di dalam blok, data memakai awalan tanpa n
   `{{bangunan_no}}` menjadi nomor urutnya.
 - Tanpa data, blok hilang seluruhnya.
 - Saat template dipindai, isi blok dibaca sebagai salinan pertama (`bangunan1_…`).
-- Blok di dalam blok ulang lain belum didukung.
+- Blok boleh bersarang. Awalan blok dalam ditulis dengan awalan blok luarnya:
+  `{{#ulang obyek}} … {{#ulang obyek_bangunan}} {{obyek_bangunan_nama}} {{/ulang}} … {{/ulang}}`. Blok luar
+  disalin dulu, sehingga kuncinya menjadi `obyek1_bangunan1_nama`, `obyek1_bangunan2_nama`,
+  `obyek2_bangunan1_nama`, dan seterusnya.
 
 Template induk memakai `{{#ulang bangunan}}` dan `{{#ulang sarana}}`, sehingga tidak ada lagi batas 3 bangunan
 dan 4 sarana. Di **Siapkan lembar kerja**, jumlahnya bisa dipilih sampai 20; lewat data, sampai 50.
+
+### Laporan multi obyek
+
+Satu laporan untuk beberapa obyek (lokasi dan sertifikat berbeda) memakai data berawalan `obyek1_`,
+`obyek2_`, …: `obyek1_nama` (huruf kecil, seperti `obyek_judul`), `obyek1_alamat`, `obyek1_kabupaten`,
+`obyek1_luas_tanah`, `obyek1_daftar_sertifikat`, `obyek1_np_tanah`, `obyek1_bangunan1_nama`, `obyek1_sarana1_nama`,
+dan seterusnya. Bila ada dua obyek atau lebih (`multi_obyek` otomatis "ya"):
+
+- Sampul, surat, bab B, dan ringkasan menyebut lokasi semua obyek (`lokasi_multi`, kabupaten/kota dan provinsi
+  tiap obyek). Bab B mendaftar dokumen kepemilikan per obyek.
+- Surat, ringkasan eksekutif, dan kesimpulan bab D memuat **tabel nilai per obyek** dan jumlahnya
+  (`rincian_nilai_obyek`).
+- Resume dikelompokkan per obyek: baris judul obyek, komponen (a. Tanah, b. Bangunan, …), lalu *Jumlah obyek i*.
+  Mesin, kendaraan, dan tanaman yang diisi sebagai `np_*` total ditulis sebagai kelompok tersendiri.
+- Nilai total = jumlah semua obyek; `luas_tanah`/`luas_bangunan` total dihitung bila kosong;
+  `obyek<i>_jumlah_sertifikat` dari `obyek<i>_daftar_sertifikat`.
+- Bab E diulang per obyek (E.1 OBYEK 1 – …, E.2 OBYEK 2 – …): tanah, legalitas, lingkungan, site, tata kota,
+  HBU, bangunan, dan sarana obyek itu. Lampiran foto juga per obyek.
+
+Di **Siapkan lembar kerja**, pilih *Jumlah obyek* di profil; jumlah bangunan dan sarana yang dipilih berlaku per obyek.
+Formulir mengelompokkan isian per obyek (*Obyek 1*, *Obyek 2*, …). Multi obyek hanya untuk properti dengan standar
+SPI; kapal dan POJK tetap satu obyek (pemeriksaan ② mengingatkan, juga bila ada obyek tanpa `obyek<i>_np_*`).
+Contoh fiktif: sheet *Laporan multi obyek*.
 
 ### Daftar dan baris baru dalam satu sel
 
@@ -451,7 +477,7 @@ maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsi
 pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
-pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan sewa*, *Laporan tanaman*, *Laporan POJK*,
+pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan sewa*, *Laporan tanaman*, *Laporan multi obyek*, *Laporan POJK*,
 *Laporan POJK bangunan*, *Laporan kapal*, dan *Laporan kapal tug boat*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)
@@ -551,8 +577,8 @@ Halaman ini dipakai sebelum Mode placeholder.
    jenis obyek (properti atau kapal), standar laporan (SPI atau SPI + POJK; kapal selalu
    SPI, dan untuk kapal pilihan bangunan/sarana/mesin/kendaraan disembunyikan), tujuan penugasan (jaminan, lelang, pelaporan keuangan, sewa, transaksi), mata uang
    (Rupiah atau US$ + padanan Rupiah), dengan/tanpa nilai likuidasi (bawaannya ikut
-   tujuan), pendekatan penilaian (termasuk pendapatan), jumlah bangunan, jumlah sarana
-   pelengkap, serta ada/tidaknya tanaman, mesin, dan kendaraan. Bagian yang tidak dipilih
+   tujuan), pendekatan penilaian (termasuk pendapatan), jumlah obyek (≥ 2 = laporan multi obyek), jumlah
+   bangunan, jumlah sarana pelengkap, serta ada/tidaknya tanaman, mesin, dan kendaraan. Bagian yang tidak dipilih
    langsung dibuang, jadi formulir hanya memuat data untuk bagian yang aktif
    (mis. tujuan jaminan: `debitur_nama` dan `kreditur_asal` tidak muncul).
    Jenis obyek, standar, tujuan, dan pendekatan ikut tertulis terisi di formulir. Syarat lain (luas
@@ -657,6 +683,10 @@ kolom pertama sheet yang dipilih:
   `luas`, … atau lengkap `bangunan_nama`), lalu satu baris per bangunan. Baris
   ke-2 kolom `nama` menjadi `bangunan1_nama`, dan seterusnya; baris kosong
   dilewati. Kunci yang juga ditulis di sheet utama tetap diutamakan.
+  Laporan multi obyek: sheet `Obyek` berisi satu baris per obyek (`obyek1_alamat`, …), dan sheet
+  `Bangunan`/`Sarana` boleh diberi kolom `obyek` (nomor obyek) → `obyek1_bangunan1_nama`,
+  `obyek1_bangunan2_nama`, `obyek2_bangunan1_nama`, … Sheet tabel dibaca untuk seluruh file, jadi gunakan di
+  lembar kerja untuk satu laporan saja.
 
 ## Placeholder di template Word
 

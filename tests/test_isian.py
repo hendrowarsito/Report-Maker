@@ -146,6 +146,8 @@ def test_contoh_lembar_kerja_angkanya_konsisten():
             if kapal:
                 butuh = {"nilai_pasar", "nilai_likuidasi", "nilai_likuidasi_usd", "nilai_pasar_ribuan",
                          "nilai_likuidasi_ribuan", "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume"}
+            if any(str(k).startswith("obyek1_") for k in data):     # laporan multi obyek
+                butuh = butuh | {"multi_obyek", "rincian_nilai_obyek", "lokasi_multi", "jumlah_obyek_kalimat"}
             lengkap = {**data, **_nilai(lengkapi_otomatis(data, butuh, not pojk and not kapal))}
             assert kapal or lengkap.get("rincian_nilai"), (f.name, ws.title)
             assert lengkap.get("nilai_pasar_ribuan"), (f.name, ws.title)

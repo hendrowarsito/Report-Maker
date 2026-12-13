@@ -354,7 +354,7 @@ def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti,
 # Blok berulang: {{#ulang bangunan}} … {{bangunan_nama}} … {{/ulang}}
 # =============================================================================
 
-POLA_ULANG = re.compile(r"\{\{\s*#ulang\s+([A-Za-z][A-Za-z0-9]*)\s*\}\}")
+POLA_ULANG = re.compile(r"\{\{\s*#ulang\s+([A-Za-z][A-Za-z0-9_]*)\s*\}\}")
 POLA_ULANG_TUTUP = re.compile(r"\{\{\s*/ulang\s*\}\}")
 MAKS_ULANG = 50
 
@@ -376,9 +376,62 @@ def jumlah_ulang(awalan: str, data: dict) -> int:
     return min(n, MAKS_ULANG)
 
 
+def _pasangan_ulang(root) -> tuple[list[tuple], list[str]]:
+    """
+    Pasangan blok ulang terluar [(paragraf buka, paragraf tutup, awalan)] di satu bagian dokumen.
+    Blok di dalam blok lain (bersarang) dilewati: diperluas setelah blok luarnya disalin.
+    """
+    pasangan, galat, tumpuk = [], [], []
+    for p in root.iter(_W_P):
+        teks = _teks_p(p).strip()
+        if "{{" not in teks:
+            continue
+        if m := POLA_ULANG.fullmatch(teks):
+            tumpuk.append((p, m.group(1)))
+        elif POLA_ULANG_TUTUP.fullmatch(teks):
+            if not tumpuk:
+                galat.append("{{/ulang}} tanpa {{#ulang …}} pembuka.")
+                continue
+            awal, awalan = tumpuk.pop()
+            if awal.getparent() is not p.getparent():
+                galat.append(f"{{{{#ulang {awalan}}}}} dan {{{{/ulang}}}} harus berada di tingkat yang sama.")
+            elif not tumpuk:
+                pasangan.append((awal, p, awalan))
+    for _, awalan in tumpuk:
+        galat.append(f"{{{{#ulang {awalan}}}}} tanpa {{{{/ulang}}}} penutup.")
+    return pasangan, galat
+
+
 def awalan_ulang(doc) -> set[str]:
+    """Awalan blok ulang terluar (blok bersarang ikut awalan luarnya, mis. obyek_bangunan → tidak didaftar)."""
+    from .docx_engine import bagian_dokumen
+    return {a for root in bagian_dokumen(doc) for _, _, a in _pasangan_ulang(root)[0]}
+
+
+def nama_ulang(doc) -> set[str]:
+    """Nama semua blok ulang, termasuk yang bersarang (obyek_bangunan → bangunan): {'obyek', 'bangunan'}."""
     from .docx_engine import iter_all_paragraphs
-    return {m.group(1) for p in iter_all_paragraphs(doc) if (m := POLA_ULANG.fullmatch(_teks_p(p._element).strip()))}
+    return {m.group(1).split("_")[-1] for p in iter_all_paragraphs(doc)
+            if (m := POLA_ULANG.fullmatch(_teks_p(p._element).strip()))}
+
+
+def perluas_indeks(placeholder: set[str], data: dict, nama: set[str]) -> set[str]:
+    """
+    Placeholder blok ulang dipindai sebagai salinan pertama (bangunan1_luas, obyek1_bangunan1_nama). Tambahkan
+    salinan lain sesuai data: bangunan2_luas, …, obyek2_bangunan1_nama, obyek2_bangunan2_nama, …
+    """
+    pola = re.compile(r"(?<![A-Za-z])(" + "|".join(sorted(map(re.escape, nama))) + r")1_") if nama else None
+    hasil, antre = set(placeholder), list(placeholder)
+    while antre and pola:
+        ph = antre.pop()
+        for m in pola.finditer(ph):
+            awalan = ph[:m.start()] + m.group(1)
+            for i in range(2, jumlah_ulang(awalan, data) + 1):
+                baru = ph[:m.start()] + f"{m.group(1)}{i}_" + ph[m.end():]
+                if baru not in hasil:
+                    hasil.add(baru)
+                    antre.append(baru)
+    return hasil
 
 
 def _ganti_awalan(el, awalan: str, i: int) -> None:
@@ -392,6 +445,8 @@ def perluas_ulang(doc, data: dict | None, hanya: set[str] | None = None) -> list
     """
     Salin setiap blok {{#ulang awalan}} … {{/ulang}} (penanda berdiri sendiri di paragrafnya, di tingkat yang
     sama). Di salinan ke-i, kunci 'awalan_x' menjadi 'awalan<i>_x' dan {{awalan_no}} menjadi i.
+    Blok bersarang: {{#ulang obyek}} … {{#ulang obyek_bangunan}} … {{/ulang}} … {{/ulang}} — blok luar
+    disalin dulu sehingga blok dalam menjadi obyek1_bangunan, obyek2_bangunan, … (kunci obyek1_bangunan2_nama).
     data=None: satu salinan (untuk memindai placeholder: bangunan_nama → bangunan1_nama).
     hanya (evaluasi sebagian): hanya blok yang jumlah_<awalan>-nya ada di himpunan ini.
     Kembalikan daftar galat.
@@ -399,39 +454,30 @@ def perluas_ulang(doc, data: dict | None, hanya: set[str] | None = None) -> list
     from .docx_engine import bagian_dokumen
     galat: list[str] = []
     for root in bagian_dokumen(doc):
-        buka = None
-        for p in list(root.iter(_W_P)):
-            teks = _teks_p(p).strip()
-            if "{{" not in teks:
-                continue
-            if m := POLA_ULANG.fullmatch(teks):
-                if buka is not None:
-                    galat.append(f"{{{{#ulang {m.group(1)}}}}} di dalam blok ulang lain belum didukung.")
-                buka = (p, m.group(1))
-            elif POLA_ULANG_TUTUP.fullmatch(teks):
-                if buka is None:
-                    galat.append("{{/ulang}} tanpa {{#ulang …}} pembuka.")
-                    continue
-                awal, awalan = buka
-                buka = None
-                if awal.getparent() is not p.getparent():
-                    galat.append(f"{{{{#ulang {awalan}}}}} dan {{{{/ulang}}}} harus berada di tingkat yang sama.")
-                    continue
+        lewati: set = set()        # blok yang dibiarkan (evaluasi sebagian)
+        for _ in range(MAKS_ULANG * 4):
+            pasangan, g = _pasangan_ulang(root)
+            if g:
+                galat += g
+                break
+            pasangan = [x for x in pasangan if x[0] not in lewati]
+            if not pasangan:
+                break
+            for awal, tutup, awalan in pasangan:
                 if data is not None and hanya is not None and f"jumlah_{awalan}" not in hanya:
+                    lewati.add(awal)
                     continue
                 n = 1 if data is None else jumlah_ulang(awalan, data)
-                isi = _antara(awal, p)
+                isi = _antara(awal, tutup)
                 for i in range(1, n + 1):
                     for el in isi:
                         salin = copy.deepcopy(el)
                         _ganti_awalan(salin, awalan, i)
-                        p.addprevious(salin)
-                induk = p.getparent()
-                for el in [awal, *isi, p]:
+                        tutup.addprevious(salin)
+                induk = tutup.getparent()
+                for el in [awal, *isi, tutup]:
                     induk.remove(el)
                 _rapikan_sel(induk)
-        if buka is not None:
-            galat.append(f"{{{{#ulang {buka[1]}}}}} tanpa {{{{/ulang}}}} penutup.")
     return galat
 
 

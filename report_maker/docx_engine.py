@@ -10,7 +10,7 @@ from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.text.paragraph import Paragraph
 
-from .kondisi import LaporanKondisi, adalah_penanda, awalan_ulang, perluas_ulang, terapkan_kondisi
+from .kondisi import LaporanKondisi, adalah_penanda, awalan_ulang, nama_ulang, perluas_ulang, terapkan_kondisi
 
 
 # =============================================================================
@@ -220,7 +220,8 @@ _W_TYPE = f"{{{_W_NS}}}type"
 
 
 def _baris(nilai) -> list[str]:
-    return [b.strip() for b in str(nilai).replace("\r", "").split("\n") if b.strip()]
+    """Baris tak kosong; tab di awal baris dipertahankan (kolom resume: "<Tab>a. Tanah<Tab>…")."""
+    return [b.rstrip().lstrip(" ") for b in str(nilai).replace("\r", "").split("\n") if b.strip()]
 
 
 def perbanyak_paragraf(doc: Document, data: dict) -> int:
@@ -281,9 +282,13 @@ def placeholders_dari_bytes(docx_bytes: bytes) -> set[str]:
     return collect_placeholders(doc)
 
 
-def ulang_dari_bytes(docx_bytes: bytes) -> set[str]:
-    """Awalan blok berulang di template: {{#ulang bangunan}} → {'bangunan'}."""
-    return awalan_ulang(Document(BytesIO(docx_bytes)))
+def ulang_dari_bytes(docx_bytes: bytes, bersarang: bool = False) -> set[str]:
+    """
+    Awalan blok berulang terluar di template: {{#ulang bangunan}} → {'bangunan'}.
+    bersarang=True: nama semua blok, termasuk di dalam blok lain ({{#ulang obyek_bangunan}} → 'bangunan').
+    """
+    doc = Document(BytesIO(docx_bytes))
+    return nama_ulang(doc) if bersarang else awalan_ulang(doc)
 
 
 def pindai_kondisi(docx_bytes: bytes) -> LaporanKondisi:

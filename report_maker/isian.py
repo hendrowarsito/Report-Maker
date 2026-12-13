@@ -16,7 +16,7 @@ import openpyxl
 
 from .kondisi import evaluasi
 from .pemeriksaan import Hasil
-from .terbilang import _terbilang_bilangan, format_nilai, format_ribuan, parse_angka
+from .terbilang import _terbilang_bilangan, format_nilai, format_ribuan, format_rupiah, parse_angka
 
 # =============================================================================
 # 1. Data turunan otomatis
@@ -63,10 +63,11 @@ def rapikan_isian(data: dict[str, str]) -> dict[str, Turunan]:
     - rincian_nilai dengan pemisah "|" → Tab
     """
     hasil: dict[str, Turunan] = {}
-    batas = _isi(data, "batas_tanah")
-    if batas and "\t" not in batas and ":" in batas:
-        baris = [re.sub(r"\s*:\s*", "\t:\t", b, count=1) for b in batas.splitlines()]
-        hasil["batas_tanah"] = Turunan("\n".join(baris), "dirapikan: ':' jadi kolom bertab")
+    for kunci in [k for k in data if k == "batas_tanah" or re.fullmatch(r"obyek\d+_batas_tanah", str(k))]:
+        batas = _isi(data, kunci)
+        if batas and "\t" not in batas and ":" in batas:
+            baris = [re.sub(r"\s*:\s*", "\t:\t", b, count=1) for b in batas.splitlines()]
+            hasil[kunci] = Turunan("\n".join(baris), "dirapikan: ':' jadi kolom bertab")
     rincian = _isi(data, "rincian_nilai")
     if rincian and "|" in rincian:
         baris = ["\t".join(s.strip() for s in b.split("|")) for b in rincian.splitlines()]
@@ -80,6 +81,28 @@ def diskon_pecahan(teks: str) -> float | None:
     if a is None:
         return None
     return a / 100 if ("%" in teks or a >= 1) else a
+
+
+_OBYEK = re.compile(r"obyek(\d+)_")
+
+
+def indeks_obyek(data: dict) -> list[int]:
+    """Nomor obyek pada laporan multi obyek: dari jumlah_obyek, atau indeks obyek<i>_* yang terisi."""
+    j = _isi(data, "jumlah_obyek")
+    if j.isdigit():
+        return list(range(1, min(int(j), 50) + 1))
+    return sorted({int(m.group(1)) for k, v in data.items() if (m := _OBYEK.match(str(k))) and str(v or "").strip()})
+
+
+def _lokasi_singkat(d: dict, a: str) -> str:
+    return ", ".join(x for x in (_isi(d, f"{a}kabupaten"), _isi(d, f"{a}provinsi")) if x)
+
+
+def gabung_dan(daftar: list[str]) -> str:
+    """['A'] → 'A'; ['A', 'B', 'C'] → 'A, B, dan C'."""
+    if len(daftar) <= 2:
+        return " dan ".join(daftar)
+    return ", ".join(daftar[:-1]) + ", dan " + daftar[-1]
 
 
 def lengkapi_otomatis(
@@ -101,8 +124,52 @@ def lengkapi_otomatis(
             d[k] = nilai
             hasil[k] = Turunan(nilai, asal)
 
+    def butuh(k: str) -> bool:
+        return k in dibutuhkan or _OBYEK.sub("obyek1_", k) in dibutuhkan
+
+    def set_obyek(k: str, nilai: str, asal: str) -> None:
+        if butuh(k) and not _isi(d, k) and nilai:
+            d[k] = nilai
+            hasil[k] = Turunan(nilai, asal)
+
     likuidasi = format_spi or "nilai_likuidasi" in dibutuhkan
     diskon = diskon_pecahan(_isi(d, "diskon_likuidasi"))
+
+    # Laporan multi obyek (template dengan blok {{#ulang obyek}}): nilai per obyek → komponen total
+    obyek = indeks_obyek(d) if ("multi_obyek" in dibutuhkan or "jumlah_obyek" in dibutuhkan) else []
+    multi = len(obyek) >= 2
+    if multi:
+        set_("multi_obyek", "ya", f"{len(obyek)} obyek (obyek1_ … obyek{obyek[-1]}_)")
+        set_("jumlah_obyek_kalimat", bilangan_kurung(len(obyek)), "banyaknya obyek")
+        lokasi = list(dict.fromkeys(x for i in obyek if (x := _lokasi_singkat(d, f"obyek{i}_"))))
+        set_("lokasi_multi", gabung_dan(lokasi), "kabupaten/kota & provinsi tiap obyek")
+        for i in obyek:
+            a = f"obyek{i}_"
+            if daftar := _baris(_isi(d, a + "daftar_sertifikat")):
+                set_obyek(a + "jumlah_sertifikat", bilangan_kurung(len(daftar)), f"jumlah baris {a}daftar_sertifikat")
+            elif _isi(d, a + "sertifikat"):
+                set_obyek(a + "jumlah_sertifikat", bilangan_kurung(1), "satu sertifikat")
+            set_obyek(a + "jumlah_bidang", _isi(d, a + "jumlah_sertifikat"), f"sama dengan {a}jumlah_sertifikat")
+            for k, _, _ in KOMPONEN:
+                if likuidasi and diskon is not None and _angka(d, f"{a}np_{k}") is not None \
+                        and _angka(d, f"{a}nl_{k}") is None:
+                    d[f"{a}nl_{k}"] = str(round(_angka(d, f"{a}np_{k}") * (1 - diskon)))
+            for awal, total in (("np", "nilai_pasar"), ("nl", "nilai_likuidasi")):
+                ada = [k for k, _, _ in KOMPONEN if _angka(d, f"{a}{awal}_{k}") is not None]
+                if ada and not _isi(d, a + total):
+                    d[a + total] = str(round(sum(_angka(d, f"{a}{awal}_{k}") for k in ada)))
+                    if butuh(a + total):
+                        hasil[a + total] = Turunan(d[a + total], "jumlah " + " + ".join(f"{a}{awal}_{k}" for k in ada))
+        # Komponen total = jumlah komponen semua obyek (np_tanah = obyek1_np_tanah + obyek2_np_tanah + …)
+        for awal in ("np", "nl"):
+            for k, _, luas in KOMPONEN:
+                isi = [i for i in obyek if _angka(d, f"obyek{i}_{awal}_{k}") is not None]
+                if isi and _angka(d, f"{awal}_{k}") is None:
+                    d[f"{awal}_{k}"] = str(round(sum(_angka(d, f"obyek{i}_{awal}_{k}") for i in isi)))
+        for luas in ("luas_tanah", "luas_bangunan"):
+            isi = [v for i in obyek if (v := _angka(d, f"obyek{i}_{luas}")) is not None]
+            if isi:
+                set_(luas, format_ribuan(sum(isi)), f"jumlah {luas} semua obyek")
     komp = [(k, label, luas) for k, label, luas in KOMPONEN if _angka(d, f"np_{k}") is not None]
     # Nilai likuidasi per komponen = nilai pasar × (1 − diskon), bila tidak diisi sendiri
     nl_turunan = set()
@@ -141,6 +208,52 @@ def lengkapi_otomatis(
     for total in ("nilai_pasar", "nilai_likuidasi"):
         if (n := _angka(d, total)) is not None:
             set_(f"{total}_ribuan", format_ribuan(round(n / 1000)), f"{total} ÷ 1.000")
+
+    # Rincian resume: multi obyek dikelompokkan per obyek dengan jumlah per obyek
+    if multi:
+        def ribu(k: str) -> str:
+            v = _angka(d, k)
+            return format_ribuan(round(v / 1000)) if v is not None else "-"
+        ada_nl = format_spi and any(_angka(d, f"obyek{i}_nl_{k}") is not None for i in obyek for k, _, _ in KOMPONEN)
+        baris, tabel = [], []
+        for no, i in enumerate(obyek, 1):
+            a = f"obyek{i}_"
+            nama = _isi(d, a + "nama") or f"Obyek {no}"
+            nama = nama[:1].upper() + nama[1:]
+            letak = ", ".join(x for x in (_isi(d, a + "alamat"), _lokasi_singkat(d, a)) if x)
+            judul = nama + (f" di {letak}" if letak else "")
+            kk = [(k, label, luas) for k, label, luas in KOMPONEN if _angka(d, f"{a}np_{k}") is not None]
+            if format_spi:
+                baris.append(f"{no}.\t{judul}")
+                for h, (k, label, luas) in enumerate(kk):
+                    teks = f"{chr(97 + h)}. {label}" + (f" ({_isi(d, a + luas)} m²)" if luas and _isi(d, a + luas)
+                                                        else "")
+                    baris.append("\t".join(["", teks, ribu(f"{a}np_{k}")] + ([ribu(f"{a}nl_{k}")] if ada_nl else [])))
+                baris.append("\t".join(["", f"Jumlah obyek {no}", ribu(a + "nilai_pasar")]
+                                       + ([ribu(a + "nilai_likuidasi")] if ada_nl else [])))
+            else:
+                baris.append(f"{judul}\t")
+                baris += ["\t".join([label, ribu(f"{a}np_{k}")]) for k, label, _ in kk]
+                baris.append("\t".join([f"Jumlah obyek {no}", ribu(a + "nilai_pasar")]))
+            if (np_ := _angka(d, a + "nilai_pasar")) is not None:
+                nl_ = _angka(d, a + "nilai_likuidasi")
+                tabel.append("\t".join([f"{no}.", nama + (f", {_lokasi_singkat(d, a)}" if _lokasi_singkat(d, a) else ""),
+                                        format_rupiah(round(np_))]
+                                       + ([format_rupiah(round(nl_))] if ada_nl and nl_ is not None else [])))
+        # Komponen di luar obyek (mesin & peralatan, kendaraan, tanaman ditulis sebagai np_* total)
+        no = len(obyek)
+        for k, label, _ in KOMPONEN:
+            if _angka(d, f"np_{k}") is None or any(_angka(d, f"obyek{i}_np_{k}") is not None for i in obyek):
+                continue
+            no += 1
+            nl_ = [ribu(f"nl_{k}")] if ada_nl else []
+            baris.append("\t".join([f"{no}.", label, ribu(f"np_{k}")] + nl_) if format_spi
+                         else "\t".join([label, ribu(f"np_{k}")]))
+            tabel.append("\t".join([f"{no}.", label, format_rupiah(round(_angka(d, f"np_{k}")))]
+                                   + ([format_rupiah(round(_angka(d, f"nl_{k}")))]
+                                      if ada_nl and _angka(d, f"nl_{k}") is not None else [])))
+        set_("rincian_nilai", "\n".join(baris), "disusun per obyek dari obyek<i>_np_/nl_")
+        set_("rincian_nilai_obyek", "\n".join(tabel), "nilai per obyek (obyek<i>_nilai_pasar)")
 
     # Rincian resume dari komponen
     if komp:
@@ -292,6 +405,15 @@ def periksa_isian(
     if jenis == "kapal" and "pojk" in _isi(data, "standar_laporan").lower():
         saklar.append("`jenis_obyek` = kapal tidak bisa digabung dengan `standar_laporan` SPI + POJK — "
                       "format POJK hanya untuk properti; isi `standar_laporan` = SPI")
+    if _isi(data, "multi_obyek"):
+        if jenis == "kapal" or "pojk" in _isi(data, "standar_laporan").lower():
+            saklar.append("Laporan multi obyek (obyek1_, obyek2_, …) baru tersedia untuk properti dengan standar "
+                          "SPI — laporan kapal/POJK memakai satu obyek")
+        tanpa = [str(i) for i in indeks_obyek(data)
+                 if not any(_isi(data, f"obyek{i}_np_{k}") for k, _, _ in KOMPONEN)]
+        if tanpa:
+            saklar.append(f"Obyek {', '.join(tanpa)} belum punya nilai (`obyek<i>_np_tanah`, `obyek<i>_np_bangunan`, "
+                          "…) — nilai total dan tabel nilai per obyek tidak lengkap")
     if "keuangan" in tujuan and _isi(data, "nilai_likuidasi"):
         saklar.append("Tujuan pelaporan keuangan (nilai wajar) tetapi nilai likuidasi terisi — kosongkan "
                       "`diskon_likuidasi`/`nilai_likuidasi` bila tidak diminta")

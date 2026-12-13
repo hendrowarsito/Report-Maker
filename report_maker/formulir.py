@@ -87,7 +87,8 @@ URUTAN_STATUS = [WAJIB, PENENTU, OPSIONAL, OTOMATIS, DROPDOWN]
 
 # Dihitung aplikasi dari data lain; tidak perlu baris di formulir
 TIDAK_DIKETIK = {"nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai",
-                 "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume"}
+                 "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume",
+                 "multi_obyek", "lokasi_multi", "rincian_nilai_obyek", "jumlah_obyek_kalimat"}
 
 KETERANGAN_OTOMATIS = {
     "nilai_pasar": "Bila kosong = jumlah np_* (nilai pasar per komponen).",
@@ -95,6 +96,7 @@ KETERANGAN_OTOMATIS = {
     "jumlah_sertifikat": "Bila kosong = jumlah baris daftar_sertifikat (1 bila hanya 'sertifikat').",
     "jumlah_bidang": "Bila kosong = jumlah_sertifikat.",
     "tanggal_inspeksi": "Bila kosong = tanggal_penilaian.",
+    "jumlah_obyek": "Dari profil laporan; bila kosong = banyaknya obyek<i>_ yang terisi.",
     "nilai_likuidasi_usd": "Bila kosong = nilai_pasar_usd × (1 − diskon_likuidasi).",
 }
 # Laporan dalam US$ (kapal): nilai Rupiah dihitung dari kurs
@@ -155,13 +157,15 @@ class Profil:
     tanaman: bool = False
     jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / kapal)
     standar: str = "SPI"              # nilai standar_laporan (SPI / SPI + POJK)
+    obyek: int = 1                    # jumlah obyek (≥ 2: laporan multi obyek, blok {{#ulang obyek}})
 
 
 def kunci_profil(syarat: set[str]) -> set[str]:
     """Kunci profil yang benar-benar mengatur bagian di template (dari syarat {{#jika …}})."""
     ada = {k for s in syarat for k in kunci_syarat(s)}
     calon = {"tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
-             "rincian_peralatan", "rincian_kendaraan", "rincian_tanaman", "jumlah_bangunan", "jumlah_sarana"} | {
+             "rincian_peralatan", "rincian_kendaraan", "rincian_tanaman", "jumlah_bangunan", "jumlah_sarana",
+             "jumlah_obyek", "multi_obyek"} | {
         f"{a}{i}_nama" for a in ("bangunan", "sarana") for i in range(1, MAKS_ULANG + 1)}
     return ada & calon
 
@@ -186,10 +190,20 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
     for a in ("bangunan", "sarana"):           # salinan blok ulang memakai kunci berindeks
         if f"jumlah_{a}" in hanya:
             hanya |= {f"{a}{i}_nama" for i in range(1, MAKS_ULANG + 1)}
+    # Multi obyek: obyek1_ … obyekN_, masing-masing dengan jumlah bangunan & sarana yang sama dengan profil
+    obyek = profil.obyek if profil.jenis_obyek != "kapal" and "pojk" not in profil.standar.lower() else 1
+    data["multi_obyek"] = ya(obyek >= 2)
+    if "jumlah_obyek" in hanya:
+        data["jumlah_obyek"] = str(obyek)
+        for o in range(1, obyek + 1):
+            for a, n in (("bangunan", profil.bangunan), ("sarana", profil.sarana)):
+                data[f"jumlah_obyek{o}_{a}"] = str(n)
+                data |= {f"obyek{o}_{a}{i}_nama": ya(i <= n) for i in range(1, MAKS_ULANG + 1)}
+        hanya |= {k for k in data if k.startswith(("jumlah_obyek", "obyek"))}
     if not profil.pendekatan:
         hanya.discard("pendekatan_penilaian")
-    isian = {k: data[k] for k in ("tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian")
-             if k in hanya and data[k]}
+    isian = {k: data[k] for k in ("tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian",
+                                  "jumlah_obyek") if k in hanya and data.get(k)}
     return {k: v for k, v in data.items() if k in hanya}, hanya, isian
 
 
@@ -246,6 +260,8 @@ def _label(kunci: str) -> str:
 
 
 def _kelompok(kunci: str, kamus: Kamus) -> str:
+    if m := _OBYEK_I.match(kunci):
+        return f"Obyek {m[1]}"
     if e := kamus.entri.get(kunci):
         return e.kelompok or "Lainnya"
     for pola, nama in (
@@ -270,6 +286,30 @@ def _petunjuk_penentu(kunci: str, syarat: set[str]) -> str:
     return " ".join(teks)
 
 
+_OBYEK_I = re.compile(r"obyek(\d+)_")
+
+
+def _hapus_indeks(kunci: str) -> str:
+    """bangunan3_nama → bangunan1_nama (entri kamus salinan pertama)."""
+    return re.sub(r"^(bangunan|sarana)\d+_", r"\g<1>1_", kunci)
+
+
+def _entri(kamus: Kamus, kunci: str):
+    """Entri kamus; kunci per obyek (obyek2_alamat, obyek1_bangunan2_nama) memakai entri kunci dasarnya."""
+    if e := kamus.entri.get(kunci):
+        return e
+    if m := _OBYEK_I.match(kunci):
+        dalam = kunci[m.end():]
+        return (kamus.entri.get(dalam) or kamus.entri.get(_hapus_indeks(dalam))
+                or kamus.entri.get("obyek_" + dalam))
+    return None
+# Laporan multi obyek: total dihitung dari data per obyek
+KETERANGAN_MULTI = {
+    "luas_tanah": "Laporan multi obyek: bila kosong = jumlah obyek<i>_luas_tanah.",
+    "luas_bangunan": "Laporan multi obyek: bila kosong = jumlah obyek<i>_luas_bangunan.",
+}
+
+
 def susun_formulir(
     keb: KebutuhanTemplate, kamus: Kamus, contoh: dict[str, str] | None = None,
 ) -> list[BarisFormulir]:
@@ -290,8 +330,20 @@ def susun_formulir(
     ada_rincian = any(kunci_dasar(ph) == "rincian_nilai" for ph in keb.efektif)
     likuidasi = any(kunci_dasar(ph) == "nilai_likuidasi_ribuan" for ph in keb.efektif)
     komponen: list[str] = []
+    obyek = sorted({int(m[1]) for k in dasar if (m := _OBYEK_I.match(k))})
+    if ada_rincian and obyek:       # multi obyek: tanah, bangunan, sarana per obyek; lainnya tetap total
+        for i in obyek:
+            a = f"obyek{i}_"
+            for k in ("tanah", "bangunan", "sarana"):
+                if k == "bangunan" and not ({a + "luas_bangunan", a + "bangunan1_nama"} & dasar):
+                    continue
+                if k == "sarana" and not ({a + "sarana1_nama"} & dasar):
+                    continue
+                komponen += [f"{a}np_{k}"] + ([f"{a}nl_{k}"] if likuidasi else [])
     if ada_rincian:
         for k, _, _ in KOMPONEN:
+            if obyek and k in ("tanah", "bangunan", "sarana"):
+                continue
             if k == "sarana" and not ({"sarana1_nama"} & dasar):
                 continue
             if k == "bangunan" and not ({"luas_bangunan", "bangunan1_nama"} & dasar):
@@ -310,7 +362,7 @@ def susun_formulir(
     peran = tuple(f"{p}_" for p in PERAN)
     baris = []
     for k in dasar:
-        e = kamus.entri.get(k)
+        e = _entri(kamus, k)
         petunjuk = [e.keterangan] if e and e.keterangan else []
         if k in KETERANGAN_RUPIAH_DARI_USD and "nilai_pasar_usd" in dasar:
             status = OTOMATIS
@@ -318,6 +370,12 @@ def susun_formulir(
         elif k in KETERANGAN_OTOMATIS and (k not in ("nilai_pasar", "nilai_likuidasi") or komponen):
             status = OTOMATIS
             petunjuk = [KETERANGAN_OTOMATIS[k]]
+        elif obyek and k in KETERANGAN_MULTI:
+            status = OTOMATIS
+            petunjuk = [KETERANGAN_MULTI[k]]
+        elif (m := _OBYEK_I.match(k)) and (d := k[m.end():]) in KETERANGAN_OTOMATIS:
+            status = OTOMATIS
+            petunjuk = [KETERANGAN_OTOMATIS[d].replace(d.split("_")[0] + "_", f"obyek{m[1]}_" + d.split("_")[0] + "_", 1)]
         elif k == "pemilik_nama" and "debitur_nama" in dasar and "tujuan_penugasan" not in dasar:
             # lelang lama, atau induk yang profilnya lelang (tujuan_penugasan sudah diselesaikan)
             status = OTOMATIS
@@ -328,10 +386,10 @@ def susun_formulir(
         elif k == "kurs_usd" and "nilai_pasar_usd" in tetap:
             status = WAJIB      # laporan dalam US$ (profil): padanan Rupiah dihitung dari kurs
             petunjuk = petunjuk or ["Kurs tengah BI pada tanggal penilaian; padanan Rupiah = US$ × kurs."]
-        elif k.startswith("nl_"):
+        elif k.startswith("nl_") or re.match(r"obyek\d+_nl_", k):
             status = OPSIONAL
             petunjuk = ["Isi hanya bila likuidasi komponen ini tidak memakai diskon_likuidasi."]
-        elif k.startswith("np_"):
+        elif k.startswith("np_") or re.match(r"obyek\d+_np_", k):
             status = OPSIONAL
             petunjuk = ["Isi untuk setiap komponen yang dinilai, dalam Rupiah penuh (mis. 68040000). "
                         "Nilai pasar total dan resume dihitung darinya."]
@@ -350,13 +408,13 @@ def susun_formulir(
             status = OPSIONAL
         baris.append(BarisFormulir(
             kunci=k,
-            label=(e.label if e and e.label else _label(k)),
+            label=(e.label if e and e.label else _label(k)) + (f" (obyek {m[1]})" if (m := _OBYEK_I.match(k)) else ""),
             kelompok=_kelompok(k, kamus),
             status=status,
             contoh=contoh.get(k) or (e.contoh if e else ""),
             petunjuk=" ".join(_kalimat(p) for p in petunjuk if p).replace("<TAB>", "⇥"),
             pilihan=pilihan_untuk(k),
-            tipe=(e.tipe if e and e.tipe else ("rupiah" if k[:3] in ("np_", "nl_") else "teks")),
+            tipe=(e.tipe if e and e.tipe else ("rupiah" if re.match(r"(obyek\d+_)?n[pl]_", k) else "teks")),
         ))
 
     urutan_kamus = {k: i for i, k in enumerate(kamus.entri)}
@@ -365,11 +423,13 @@ def susun_formulir(
         urutan_kelompok.setdefault(e.kelompok, len(urutan_kelompok))
 
     def _urut(b: BarisFormulir):
-        nomor = re.search(r"\d+", b.kunci)
+        m = _OBYEK_I.match(b.kunci)
+        dalam = b.kunci[m.end():] if m else b.kunci          # obyek1_bangunan2_nama → bangunan2_nama
+        nomor = re.match(r"(bangunan|sarana)(\d+)", dalam)
         return (
-            urutan_kelompok.get(b.kelompok, 99), b.kelompok,
-            int(nomor[0]) if nomor and re.match(r"(bangunan|sarana)\d", b.kunci) else 0,
-            urutan_kamus.get(b.kunci, 10_000), b.kunci,
+            urutan_kelompok.get(b.kelompok, 99), int(m[1]) if m else 0, b.kelompok,
+            (dalam.startswith("sarana"), int(nomor[2])) if nomor else (False, 0),
+            urutan_kamus.get(dalam, urutan_kamus.get(_hapus_indeks(dalam), 10_000)), b.kunci,
         )
     return sorted(baris, key=_urut)
 

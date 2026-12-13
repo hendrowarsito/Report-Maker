@@ -63,6 +63,10 @@ class Kamus:
                 dasar = placeholder[: -len(akhiran)]
                 if dasar in self.entri:
                     return dasar, akhiran
+        # Laporan multi obyek: obyek2_alamat → alamat, obyek1_bangunan3_nama → bangunan1_nama, obyek1_nama → obyek_nama
+        if m := re.match(r"obyek\d+_(.+)", placeholder):
+            dalam = re.sub(r"^(bangunan|sarana)\d+_", r"\g<1>1_", m[1])
+            return self.kunci_dasar(dalam) or self.kunci_dasar("obyek_" + m[1])
         return None
 
 
