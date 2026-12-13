@@ -8,7 +8,7 @@ import pytest
 from docx import Document
 
 from report_maker.docx_engine import (bandingkan_format, collect_placeholders, isi_dokumen, pindai_kondisi,
-                                      template_setelah_kondisi)
+                                      placeholders_dari_bytes, template_setelah_kondisi)
 from report_maker.formulir import (Profil, data_profil, kebutuhan_template, susun_formulir, tambah_baris_profil,
                                    terapkan_profil)
 from report_maker.frasa import isi_frasa, kebutuhan_frasa, muat_frasa
@@ -55,7 +55,7 @@ def _isi(tpl: bytes, data: dict) -> tuple[list[str], list[str]]:
 
 
 def test_semua_placeholder_induk_ada_di_kamus():
-    ph = collect_placeholders(Document(INDUK))
+    ph = placeholders_dari_bytes(INDUK.read_bytes())          # blok ulang dibaca sebagai bangunan1_…
     df = periksa_placeholder(ph, muat_kamus((PUSTAKA / "kamus_data.xlsx").read_bytes()))
     assert df["Status"].str.startswith("✅").all(), df[~df["Status"].str.startswith("✅")]
     assert pindai_kondisi(INDUK.read_bytes()).galat == []
@@ -360,3 +360,12 @@ def test_tanaman_pendekatan_pendapatan_dan_profil():
     rincian = [b for h in periksa_isian({"rincian_tanaman": "Durian", "metode_tanaman": "pendapatan"}, {})
                for b in h.rincian]
     assert any("np_tanaman" in b for b in rincian) and any("tingkat_diskonto_tanaman" in b for b in rincian)
+
+
+# ----------------------------------------------------------------------------- Blok ulang (tahap 3)
+def test_profil_bangunan_dan_sarana_tanpa_batas():
+    f = _formulir(Profil(bangunan=5, sarana=6))
+    assert "bangunan5_nama" in f and "bangunan6_nama" not in f
+    assert "sarana6_nama" in f and "sarana7_nama" not in f
+    assert f["bangunan5_nama"].status == "Wajib"
+    assert not any(k.startswith(("bangunan_", "sarana_", "jumlah_bangunan", "jumlah_sarana")) for k in f)

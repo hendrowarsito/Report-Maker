@@ -20,12 +20,12 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .docx_engine import placeholders_dari_bytes, pindai_kondisi, template_setelah_kondisi
+from .docx_engine import placeholders_dari_bytes, pindai_kondisi, template_setelah_kondisi, ulang_dari_bytes
 from .frasa import kebutuhan_frasa
 from .isian import BAGIAN, KOMPONEN
 from .katalog import Kamus
 from .klien import KUNCI_KLIEN
-from .kondisi import kunci_syarat
+from .kondisi import MAKS_ULANG, kunci_syarat
 from .terbilang import pecah_turunan
 from .tim import PERAN
 
@@ -53,6 +53,7 @@ def kebutuhan_template(templates: dict[str, bytes], frasa: dict) -> KebutuhanTem
         p = placeholders_dari_bytes(isi)
         ph |= p
         s = {kd.syarat for kd in pindai_kondisi(isi).kondisi}
+        s |= {f"jumlah_{a}" for a in ulang_dari_bytes(isi)}      # blok {{#ulang bangunan}}: diatur jumlahnya
         syarat |= s
         if not s:
             tetap |= p
@@ -137,7 +138,8 @@ PILIHAN = {
 # Profil laporan — dipilih dulu, lalu formulir hanya memuat bagian yang aktif
 # =============================================================================
 
-MAKS_BANGUNAN, MAKS_SARANA = 3, 4
+MAKS_BANGUNAN, MAKS_SARANA = 3, 4      # template lama dengan kunci tetap bangunan1–3, sarana1–4
+MAKS_ULANG_PROFIL = 20                  # template dengan {{#ulang bangunan}} / {{#ulang sarana}}
 
 
 @dataclass
@@ -159,7 +161,8 @@ def kunci_profil(syarat: set[str]) -> set[str]:
     """Kunci profil yang benar-benar mengatur bagian di template (dari syarat {{#jika …}})."""
     ada = {k for s in syarat for k in kunci_syarat(s)}
     calon = {"tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
-             "rincian_peralatan", "rincian_kendaraan", "rincian_tanaman"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
+             "rincian_peralatan", "rincian_kendaraan", "rincian_tanaman", "jumlah_bangunan", "jumlah_sarana"} | {
+        f"{a}{i}_nama" for a in ("bangunan", "sarana") for i in range(1, MAKS_ULANG + 1)}
     return ada & calon
 
 
@@ -174,11 +177,15 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
             "pendekatan_penilaian": profil.pendekatan,
             "nilai_likuidasi": ya(profil.likuidasi), "nilai_pasar_usd": ya(profil.usd),
             "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan),
-            "rincian_kendaraan": ya(profil.kendaraan), "rincian_tanaman": ya(profil.tanaman)}
-    for i in range(1, 10):
+            "rincian_kendaraan": ya(profil.kendaraan), "rincian_tanaman": ya(profil.tanaman),
+            "jumlah_bangunan": str(profil.bangunan), "jumlah_sarana": str(profil.sarana)}
+    for i in range(1, MAKS_ULANG + 1):
         data[f"bangunan{i}_nama"] = ya(i <= profil.bangunan)
         data[f"sarana{i}_nama"] = ya(i <= profil.sarana)
     hanya = kunci_profil(syarat)
+    for a in ("bangunan", "sarana"):           # salinan blok ulang memakai kunci berindeks
+        if f"jumlah_{a}" in hanya:
+            hanya |= {f"{a}{i}_nama" for i in range(1, MAKS_ULANG + 1)}
     if not profil.pendekatan:
         hanya.discard("pendekatan_penilaian")
     isian = {k: data[k] for k in ("tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian")

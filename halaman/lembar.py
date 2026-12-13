@@ -24,6 +24,7 @@ from report_maker.formulir import (
     JENIS_OBYEK,
     MAKS_BANGUNAN,
     MAKS_SARANA,
+    MAKS_ULANG_PROFIL,
     OTOMATIS,
     PILIHAN,
     STANDAR,
@@ -119,14 +120,18 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
     if pf.jenis_obyek == "kapal":       # bangunan, sarana, tanaman, mesin & kendaraan hanya untuk properti
         pf.bangunan = 0
         return pf, data_profil(pf, keb.syarat)[2]
-    n_bgn = sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0)
-    n_srn = sum(1 for k in ada if k.startswith("sarana"))
+    # template dengan {{#ulang …}}: jumlah bebas; template lama: sebanyak kunci bangunanN_/saranaN_
+    n_bgn = MAKS_ULANG_PROFIL if "jumlah_bangunan" in ada else (
+        sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0))
+    n_srn = MAKS_ULANG_PROFIL if "jumlah_sarana" in ada else sum(1 for k in ada if k.startswith("sarana"))
     d1, d2, d3 = st.columns(3)
     if n_bgn:
-        pf.bangunan = int(d1.number_input("Jumlah bangunan", 0, min(n_bgn, MAKS_BANGUNAN) if n_bgn > 1 else 1,
+        maks = n_bgn if "jumlah_bangunan" in ada else (min(n_bgn, MAKS_BANGUNAN) if n_bgn > 1 else 1)
+        pf.bangunan = int(d1.number_input("Jumlah bangunan", 0, maks,
                                           value=1, key="profil_bangunan"))
     if n_srn:
-        pf.sarana = int(d2.number_input("Jumlah sarana pelengkap", 0, min(n_srn, MAKS_SARANA), value=1,
+        maks = n_srn if "jumlah_sarana" in ada else min(n_srn, MAKS_SARANA)
+        pf.sarana = int(d2.number_input("Jumlah sarana pelengkap", 0, maks, value=1,
                                         key="profil_sarana"))
     if "rincian_peralatan" in ada:
         pf.peralatan = d3.toggle("Ada mesin/peralatan", value=False, key="profil_peralatan")

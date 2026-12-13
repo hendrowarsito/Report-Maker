@@ -10,7 +10,7 @@ from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.text.paragraph import Paragraph
 
-from .kondisi import LaporanKondisi, adalah_penanda, terapkan_kondisi
+from .kondisi import LaporanKondisi, adalah_penanda, awalan_ulang, perluas_ulang, terapkan_kondisi
 
 
 # =============================================================================
@@ -275,7 +275,15 @@ def _baris_baru_jadi_br(doc: Document) -> None:
 
 
 def placeholders_dari_bytes(docx_bytes: bytes) -> set[str]:
-    return collect_placeholders(Document(BytesIO(docx_bytes)))
+    """Placeholder template; isi blok {{#ulang bangunan}} dibaca sebagai salinan pertama (bangunan1_…)."""
+    doc = Document(BytesIO(docx_bytes))
+    perluas_ulang(doc, None)
+    return collect_placeholders(doc)
+
+
+def ulang_dari_bytes(docx_bytes: bytes) -> set[str]:
+    """Awalan blok berulang di template: {{#ulang bangunan}} → {'bangunan'}."""
+    return awalan_ulang(Document(BytesIO(docx_bytes)))
 
 
 def pindai_kondisi(docx_bytes: bytes) -> LaporanKondisi:

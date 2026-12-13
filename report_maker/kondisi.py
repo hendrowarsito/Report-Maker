@@ -350,6 +350,91 @@ def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti,
             )
 
 
+# =============================================================================
+# Blok berulang: {{#ulang bangunan}} … {{bangunan_nama}} … {{/ulang}}
+# =============================================================================
+
+POLA_ULANG = re.compile(r"\{\{\s*#ulang\s+([A-Za-z][A-Za-z0-9]*)\s*\}\}")
+POLA_ULANG_TUTUP = re.compile(r"\{\{\s*/ulang\s*\}\}")
+MAKS_ULANG = 50
+
+
+def jumlah_ulang(awalan: str, data: dict) -> int:
+    """
+    Banyaknya salinan blok {{#ulang awalan}}: jumlah_<awalan> bila diisi angka, selain itu indeks terbesar
+    yang datanya terisi (bangunan3_nama → 3). Indeks yang kosong di tengah tetap disalin; isinya diatur
+    {{#jika …}} di dalam blok.
+    """
+    j = str(data.get(f"jumlah_{awalan}", "") or "").strip()
+    if j.isdigit():
+        return min(int(j), MAKS_ULANG)
+    pola = re.compile(rf"{re.escape(awalan)}(\d+)_")
+    n = 0
+    for k, v in data.items():
+        if (m := pola.match(str(k))) and terisi(v):
+            n = max(n, int(m.group(1)))
+    return min(n, MAKS_ULANG)
+
+
+def awalan_ulang(doc) -> set[str]:
+    from .docx_engine import iter_all_paragraphs
+    return {m.group(1) for p in iter_all_paragraphs(doc) if (m := POLA_ULANG.fullmatch(_teks_p(p._element).strip()))}
+
+
+def _ganti_awalan(el, awalan: str, i: int) -> None:
+    pola = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(awalan)}_")
+    for t in el.iter(_W_T):
+        if t.text and awalan + "_" in t.text:
+            t.text = pola.sub(f"{awalan}{i}_", t.text.replace("{{" + awalan + "_no}}", str(i)))
+
+
+def perluas_ulang(doc, data: dict | None, hanya: set[str] | None = None) -> list[str]:
+    """
+    Salin setiap blok {{#ulang awalan}} … {{/ulang}} (penanda berdiri sendiri di paragrafnya, di tingkat yang
+    sama). Di salinan ke-i, kunci 'awalan_x' menjadi 'awalan<i>_x' dan {{awalan_no}} menjadi i.
+    data=None: satu salinan (untuk memindai placeholder: bangunan_nama → bangunan1_nama).
+    hanya (evaluasi sebagian): hanya blok yang jumlah_<awalan>-nya ada di himpunan ini.
+    Kembalikan daftar galat.
+    """
+    from .docx_engine import bagian_dokumen
+    galat: list[str] = []
+    for root in bagian_dokumen(doc):
+        buka = None
+        for p in list(root.iter(_W_P)):
+            teks = _teks_p(p).strip()
+            if "{{" not in teks:
+                continue
+            if m := POLA_ULANG.fullmatch(teks):
+                if buka is not None:
+                    galat.append(f"{{{{#ulang {m.group(1)}}}}} di dalam blok ulang lain belum didukung.")
+                buka = (p, m.group(1))
+            elif POLA_ULANG_TUTUP.fullmatch(teks):
+                if buka is None:
+                    galat.append("{{/ulang}} tanpa {{#ulang …}} pembuka.")
+                    continue
+                awal, awalan = buka
+                buka = None
+                if awal.getparent() is not p.getparent():
+                    galat.append(f"{{{{#ulang {awalan}}}}} dan {{{{/ulang}}}} harus berada di tingkat yang sama.")
+                    continue
+                if data is not None and hanya is not None and f"jumlah_{awalan}" not in hanya:
+                    continue
+                n = 1 if data is None else jumlah_ulang(awalan, data)
+                isi = _antara(awal, p)
+                for i in range(1, n + 1):
+                    for el in isi:
+                        salin = copy.deepcopy(el)
+                        _ganti_awalan(salin, awalan, i)
+                        p.addprevious(salin)
+                induk = p.getparent()
+                for el in [awal, *isi, p]:
+                    induk.remove(el)
+                _rapikan_sel(induk)
+        if buka is not None:
+            galat.append(f"{{{{#ulang {buka[1]}}}}} tanpa {{{{/ulang}}}} penutup.")
+    return galat
+
+
 def terapkan_kondisi(doc, data: dict | None, hanya: set[str] | None = None) -> LaporanKondisi:
     """
     Selesaikan semua bagian bersyarat di dokumen (badan, header, footer).
@@ -360,6 +445,7 @@ def terapkan_kondisi(doc, data: dict | None, hanya: set[str] | None = None) -> L
     from .docx_engine import _replace_in_para_xml, iter_all_paragraphs, bagian_dokumen
 
     lap = LaporanKondisi()
+    lap.galat += perluas_ulang(doc, data, hanya)
     for root in bagian_dokumen(doc):
         _proses_blok(root, data, lap, hanya)
     if data is not None:

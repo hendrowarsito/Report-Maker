@@ -38,13 +38,15 @@ from report_maker.docx_engine import (
     pindai_kondisi,
     placeholders_dari_bytes,
     template_setelah_kondisi,
+    ulang_dari_bytes,
 )
 from report_maker.frasa import isi_frasa, kebutuhan_frasa
-from report_maker.kondisi import LaporanKondisi, evaluasi, kunci_syarat
+from report_maker.kondisi import LaporanKondisi, evaluasi, jumlah_ulang, kunci_syarat
 from report_maker.lembar_kerja import (
     KEYAKINAN,
     Pemetaan,
     baca_sel,
+    baca_tabel_ulang,
     kebutuhan_kunci,
     pemetaan_dari_json,
     pemetaan_ke_json,
@@ -87,6 +89,16 @@ def _placeholders(docx_bytes: bytes) -> set[str]:
 @st.cache_data(show_spinner=False, max_entries=50)
 def _isi(docx_bytes: bytes, data: dict, pairs: tuple, kondisi: bool = False) -> tuple[bytes, str, list[str]]:
     return isi_dokumen(docx_bytes, data, pairs, kondisi=kondisi)
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _ulang(docx_bytes: bytes) -> set[str]:
+    return ulang_dari_bytes(docx_bytes)
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _tabel_ulang(xlsx_bytes: bytes, awalan: frozenset) -> dict[str, str]:
+    return baca_tabel_ulang(xlsx_bytes, set(awalan))
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -571,6 +583,14 @@ else:
         if key and not adalah_judul_kolom(key, format_nilai(row.iloc[1])):
             data_excel[key] = format_nilai(row.iloc[1], key)
 
+# -- Sheet tabel untuk blok berulang ({{#ulang bangunan}}): sheet "Bangunan", satu baris per bangunan --
+awalan_tabel = frozenset().union(*(_ulang(isi) for isi in template_bytes.values()))
+if tabel_ulang := _tabel_ulang(excel_file.getvalue(), awalan_tabel):
+    data_excel = {**tabel_ulang, **data_excel}      # kunci di sheet utama tetap diutamakan
+    st.caption("Sheet tabel dibaca: " + ", ".join(
+        f"**{a.title()}** ({jumlah_ulang(a, tabel_ulang)} baris)" for a in sorted(awalan_tabel)
+        if jumlah_ulang(a, tabel_ulang)))
+
 # -- Data lembar kerja harus benar-benar terbaca: tanpa ini laporan hanya berisi kalimat baku --
 dibutuhkan = ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
     d for ph in ph_efektif if (d := pecah_turunan(ph)[0])
@@ -632,10 +652,16 @@ data_sumber.update({k: t.nilai for k, t in rapikan_isian(data_sumber).items()})
 isi_otomatis = lengkapi_otomatis(data_sumber, dibutuhkan, format_spi="nilai_likuidasi_ribuan" in dibutuhkan)
 data_sumber.update({k: t.nilai for k, t in isi_otomatis.items()})
 
+# Placeholder di blok berulang dipindai sebagai salinan pertama (bangunan1_…): salinan lain ikut dibuatkan turunan
+ph_turunan = set(ph_efektif)
+for a in awalan_tabel:
+    pola_1 = re.compile(rf"{a}1_(.+)")
+    ph_turunan |= {f"{a}{i}_{m.group(1)}" for ph in ph_efektif if (m := pola_1.fullmatch(ph))
+                   for i in range(2, jumlah_ulang(a, data_sumber) + 1)}
 # Buat terbilang otomatis dari akhiran nama placeholder
-auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, ph_efektif)
+auto_tb, peringatan_tb = generate_auto_terbilang(data_sumber, ph_turunan)
 # Gaya teks dari kunci dasar: {{alamat_kapital}}, {{jenis_aset_judul}}, {{zonasi_kecil}}
-gaya_tb = buat_turunan_gaya({**data_sumber, **auto_tb}, ph_efektif)
+gaya_tb = buat_turunan_gaya({**data_sumber, **auto_tb}, ph_turunan)
 data_dict = {**data_sumber, **auto_tb, **gaya_tb}
 
 # Frasa baku: dipilih menurut syarat dari data di atas. Nilai Excel tetap diutamakan.

@@ -258,6 +258,30 @@ template yang bagian bersyaratnya sudah diselesaikan. Di Kelengkapan Data,
 placeholder yang hanya ada di bagian yang dibuang ditandai ✅ *Bagian
 bersyaratnya dibuang*, jadi tidak perlu diisi.
 
+### Blok berulang
+
+Bagian yang sama untuk beberapa bangunan atau sarana ditulis sekali di antara
+`{{#ulang awalan}}` dan `{{/ulang}}`. Kedua penanda itu masing-masing berdiri sendiri di satu paragraf, pada tingkat
+yang sama (boleh di dalam sel tabel). Di dalam blok, data memakai awalan tanpa nomor:
+
+```
+{{#ulang bangunan}}
+{{bangunan_no}}. {{bangunan_nama}}
+{{#jika bangunan_luas}}Luas {{bangunan_luas}} m²{{/jika}}
+{{/ulang}}
+```
+
+- Blok disalin satu kali per bangunan yang ada di data: `bangunan1_…`, `bangunan2_…`, dan seterusnya. Isi
+  `jumlah_bangunan` bila jumlahnya ingin ditentukan sendiri.
+- Di salinan ke-*i*, `{{bangunan_x}}` menjadi `{{bangunan<i>_x}}` (termasuk di syarat `{{#jika …}}`), dan
+  `{{bangunan_no}}` menjadi nomor urutnya.
+- Tanpa data, blok hilang seluruhnya.
+- Saat template dipindai, isi blok dibaca sebagai salinan pertama (`bangunan1_…`).
+- Blok di dalam blok ulang lain belum didukung.
+
+Template induk memakai `{{#ulang bangunan}}` dan `{{#ulang sarana}}`, sehingga tidak ada lagi batas 3 bangunan
+dan 4 sarana. Di **Siapkan lembar kerja**, jumlahnya bisa dipilih sampai 20; lewat data, sampai 50.
+
 ### Daftar dan baris baru dalam satu sel
 
 Nilai yang ditulis beberapa baris di satu sel Excel (Alt+Enter):
@@ -628,6 +652,11 @@ kolom pertama sheet yang dipilih:
 - Tanggal ditulis `28 April 2026`, bilangan bulat tanpa `.0`, desimal memakai
   koma (`0,25`). Persentase yang tersimpan sebagai angka (`0.25`) tampil
   `0,25`; tulis sebagai teks di Excel bila ingin `25%`.
+- **Sheet tabel** untuk blok berulang: sheet bernama sama dengan awalannya
+  (`Bangunan`, `Sarana`). Baris pertama berisi nama kolom (`nama`, `konstruksi`,
+  `luas`, … atau lengkap `bangunan_nama`), lalu satu baris per bangunan. Baris
+  ke-2 kolom `nama` menjadi `bangunan1_nama`, dan seterusnya; baris kosong
+  dilewati. Kunci yang juga ditulis di sheet utama tetap diutamakan.
 
 ## Placeholder di template Word
 

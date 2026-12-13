@@ -63,6 +63,39 @@ def baca_sel(xlsx_bytes: bytes) -> dict[str, str]:
     return hasil
 
 
+def baca_tabel_ulang(xlsx_bytes: bytes, awalan: set[str]) -> dict[str, str]:
+    """
+    Sheet tabel untuk blok berulang: sheet bernama sama dengan awalannya (mis. "Bangunan", "Sarana"),
+    baris 1 = nama kolom ("nama", "konstruksi", … atau "bangunan_nama"), satu baris per bangunan.
+    Hasilnya kunci berindeks: baris ke-2 sheet Bangunan kolom "nama" → bangunan1_nama.
+    Baris kosong dilewati.
+    """
+    hasil: dict[str, str] = {}
+    if not awalan:
+        return hasil
+    wb = openpyxl.load_workbook(BytesIO(xlsx_bytes), data_only=True, read_only=True)
+    try:
+        for ws in wb.worksheets:
+            a = ws.title.strip().lower().replace(" ", "_")
+            if a not in awalan:
+                continue
+            baris = list(ws.iter_rows(values_only=True))
+            if not baris:
+                continue
+            kolom = [re.sub(rf"^{re.escape(a)}\d*_", "", format_nilai(k).strip().lower().replace(" ", "_"))
+                     if k is not None else "" for k in baris[0]]
+            n = 0
+            for r in baris[1:]:
+                isi = {k: format_nilai(v, f"{a}_{k}") for k, v in zip(kolom, r) if k and v not in (None, "")}
+                if not any(str(v).strip() for v in isi.values()):
+                    continue
+                n += 1
+                hasil.update({f"{a}{n}_{k}": v for k, v in isi.items()})
+    finally:
+        wb.close()
+    return hasil
+
+
 def sel_ke_teks(sel: dict[str, str]) -> str:
     """Sel dikelompokkan per sheet dan baris: '## Sheet: X\\nA1: Luas | B1: 312'."""
     per_sheet: dict[str, dict[int, list[str]]] = {}
