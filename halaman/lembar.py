@@ -116,7 +116,7 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         lain = "(diisi sendiri di lembar kerja)"
         pilih = st.selectbox("Pendekatan penilaian", [*PILIHAN["pendekatan_penilaian"], lain], key="profil_pdk")
         pf.pendekatan = "" if pilih == lain else pilih
-    if pf.jenis_obyek == "kapal":       # bangunan, sarana, mesin & kendaraan hanya untuk properti
+    if pf.jenis_obyek == "kapal":       # bangunan, sarana, tanaman, mesin & kendaraan hanya untuk properti
         pf.bangunan = 0
         return pf, data_profil(pf, keb.syarat)[2]
     n_bgn = sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0)
@@ -132,6 +132,8 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         pf.peralatan = d3.toggle("Ada mesin/peralatan", value=False, key="profil_peralatan")
     if "rincian_kendaraan" in ada:
         pf.kendaraan = d3.toggle("Ada kendaraan", value=False, key="profil_kendaraan")
+    if "rincian_tanaman" in ada:
+        pf.tanaman = d2.toggle("Ada tanaman", value=False, key="profil_tanaman")
     return pf, data_profil(pf, keb.syarat)[2]
 
 

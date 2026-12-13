@@ -27,6 +27,7 @@ KOMPONEN = [
     ("tanah", "Tanah", "luas_tanah"),
     ("bangunan", "Bangunan", "luas_bangunan"),
     ("sarana", "Sarana Pelengkap Lainnya", None),
+    ("tanaman", "Tanaman", None),
     ("peralatan", "Mesin dan Peralatan", None),
     ("kendaraan", "Kendaraan", None),
 ]
@@ -306,6 +307,10 @@ def periksa_isian(
     if "pendapatan" in pdk and not (_isi(data, "tingkat_kapitalisasi") or _isi(data, "tingkat_diskonto")):
         saklar.append("Pendekatan pendapatan dipakai tetapi `tingkat_kapitalisasi` (atau `tingkat_diskonto` untuk "
                       "DCF) kosong")
+    if _isi(data, "rincian_tanaman") and not _isi(data, "np_tanaman"):
+        saklar.append("`rincian_tanaman` terisi tetapi `np_tanaman` kosong — nilai tanaman tidak masuk resume")
+    if "pendapatan" in _isi(data, "metode_tanaman").lower() and not _isi(data, "tingkat_diskonto_tanaman"):
+        saklar.append("Tanaman dinilai dengan pendekatan pendapatan tetapi `tingkat_diskonto_tanaman` kosong")
     if "luas_bangunan" in syarat and _isi(data, "bangunan1_nama") and not _isi(data, "luas_bangunan"):
         saklar.append("`bangunan1_nama` terisi tetapi `luas_bangunan` kosong — uji HBU memakai kondisi "
                       "tanah kosong (as is)")

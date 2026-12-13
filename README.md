@@ -406,6 +406,7 @@ laporan final):
 | `rincian_peralatan` | bab D: PENILAIAN MESIN DAN PERALATAN (pendekatan biaya, `umur_ekonomis_mesin`); bab E seperti sebelumnya |
 | `metode_sewa` (tujuan sewa) | "perbandingan data sewa": nilai sewa dari data sewa pembanding, uraian pendekatan ikut menyebut nilai sewa pasar. Selain itu **tingkat pengembalian**: `nilai_properti` (opsional) × `tingkat_pengembalian_sewa` (+ `alasan_tingkat_pengembalian`); uraian pendekatan tetap menghitung nilai pasar properti. `uraian_sewa` opsional; `asumsi_sewa` kosong = kalimat baku persyaratan sewa. Isi `np_*` dengan nilai sewa per komponen |
 | `rincian_kendaraan` (satu kendaraan per baris) + `np_kendaraan` | bab D: PENILAIAN KENDARAAN (pendekatan pasar); bab E: KENDARAAN; baris Kendaraan di resume |
+| `rincian_tanaman` (satu jenis/blok per baris) + `np_tanaman` | bab D: PENILAIAN TANAMAN — bawaan pendekatan biaya (akumulasi biaya pembangunan tanaman, penyusutan tanaman menghasilkan terhadap `umur_ekonomis_tanaman`, `sumber_biaya_tanaman`); `metode_tanaman` memuat "pendapatan" → arus kas terdiskonto hasil produksi (`harga_komoditas`, `tingkat_diskonto_tanaman`). Bab E: TANAMAN (+ `keterangan_tanaman`); baris Tanaman di resume |
 
 Tanpa nilai likuidasi, resume tidak lagi menampilkan kolom likuidasi berisi "-". Pemeriksaan ②
 mengingatkan bila `tujuan_penugasan` tidak dikenal, bila pelaporan keuangan atau sewa masih memuat nilai
@@ -426,7 +427,7 @@ maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsi
 pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
-pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan sewa*, *Laporan POJK*,
+pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan sewa*, *Laporan tanaman*, *Laporan POJK*,
 *Laporan POJK bangunan*, *Laporan kapal*, dan *Laporan kapal tug boat*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)
@@ -527,7 +528,7 @@ Halaman ini dipakai sebelum Mode placeholder.
    SPI, dan untuk kapal pilihan bangunan/sarana/mesin/kendaraan disembunyikan), tujuan penugasan (jaminan, lelang, pelaporan keuangan, sewa, transaksi), mata uang
    (Rupiah atau US$ + padanan Rupiah), dengan/tanpa nilai likuidasi (bawaannya ikut
    tujuan), pendekatan penilaian (termasuk pendapatan), jumlah bangunan, jumlah sarana
-   pelengkap, serta ada/tidaknya mesin dan kendaraan. Bagian yang tidak dipilih
+   pelengkap, serta ada/tidaknya tanaman, mesin, dan kendaraan. Bagian yang tidak dipilih
    langsung dibuang, jadi formulir hanya memuat data untuk bagian yang aktif
    (mis. tujuan jaminan: `debitur_nama` dan `kreditur_asal` tidak muncul).
    Jenis obyek, standar, tujuan, dan pendekatan ikut tertulis terisi di formulir. Syarat lain (luas

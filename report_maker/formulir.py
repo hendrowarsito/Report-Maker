@@ -124,6 +124,8 @@ PILIHAN = {
                           "arus kas terdiskonto (discounted cash flow/DCF)"],
     "pemilik_hubungan": ["yang dikuasai oleh", "milik"],
     "periode_sewa": ["per tahun", "per bulan"],
+    "metode_tanaman": ["pendekatan biaya (biaya pembangunan tanaman)",
+                       "pendekatan pendapatan (arus kas terdiskonto hasil produksi)"],
     "metode_sewa": ["perbandingan data sewa", "tingkat pengembalian (nilai properti × tingkat pengembalian)"],
     "tujuan_penugasan": list(TUJUAN.values()),
     "jenis_obyek": list(JENIS_OBYEK.values()),
@@ -148,6 +150,7 @@ class Profil:
     sarana: int = 0
     peralatan: bool = False
     kendaraan: bool = False
+    tanaman: bool = False
     jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / kapal)
     standar: str = "SPI"              # nilai standar_laporan (SPI / SPI + POJK)
 
@@ -156,7 +159,7 @@ def kunci_profil(syarat: set[str]) -> set[str]:
     """Kunci profil yang benar-benar mengatur bagian di template (dari syarat {{#jika …}})."""
     ada = {k for s in syarat for k in kunci_syarat(s)}
     calon = {"tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
-             "rincian_peralatan", "rincian_kendaraan"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
+             "rincian_peralatan", "rincian_kendaraan", "rincian_tanaman"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
     return ada & calon
 
 
@@ -171,7 +174,7 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
             "pendekatan_penilaian": profil.pendekatan,
             "nilai_likuidasi": ya(profil.likuidasi), "nilai_pasar_usd": ya(profil.usd),
             "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan),
-            "rincian_kendaraan": ya(profil.kendaraan)}
+            "rincian_kendaraan": ya(profil.kendaraan), "rincian_tanaman": ya(profil.tanaman)}
     for i in range(1, 10):
         data[f"bangunan{i}_nama"] = ya(i <= profil.bangunan)
         data[f"sarana{i}_nama"] = ya(i <= profil.sarana)
@@ -289,6 +292,8 @@ def susun_formulir(
             if k == "peralatan" and not ({"rincian_peralatan"} & dasar):
                 continue
             if k == "kendaraan" and not ({"rincian_kendaraan"} & dasar):
+                continue
+            if k == "tanaman" and not ({"rincian_tanaman"} & dasar):
                 continue
             komponen.append(f"np_{k}")
             if likuidasi:

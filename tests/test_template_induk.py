@@ -334,3 +334,29 @@ def test_evaluasi_sebagian_dan_yang_pasti_salah():
     doc.save(buf)
     hasil = Document(BytesIO(template_setelah_kondisi(buf.getvalue(), {"t": "jual"}, {"t"})))
     assert hasil.paragraphs[0].text == "AC{{#jika t ~ jual & m}}D{{/jika}}"
+
+
+# ----------------------------------------------------------------------------- Tanaman
+def test_tanaman_pendekatan_biaya_dan_resume():
+    baris, sisa = _isi(INDUK.read_bytes(), _sheet(CONTOH, "Laporan tanaman"))
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "PENILAIAN TANAMAN" in teks and "akumulasi biaya pembangunan tanaman" in teks
+    assert "umur ekonomisnya (25 tahun)" in teks and "arus kas bersih" not in teks
+    assert "Durian, tahun tanam 2018, 25 pohon, kondisi baik" in teks and "\nTANAMAN" in "\n" + teks
+    assert "2.\tTanaman\t62.500\t40.625" in teks
+
+
+def test_tanaman_pendekatan_pendapatan_dan_profil():
+    data = {**_sheet(CONTOH, "Laporan tanaman"), "metode_tanaman": "pendekatan pendapatan",
+            "harga_komoditas": "Rp 30.000/kg", "tingkat_diskonto_tanaman": "12%"}
+    teks = "\n".join(_isi(INDUK.read_bytes(), data)[0])
+    assert "nilai kini arus kas bersih" in teks and "(Rp 30.000/kg)" in teks and "sebesar 12%" in teks
+    assert "akumulasi biaya pembangunan" not in teks
+    ada = _formulir(Profil(tanaman=True))
+    assert "rincian_tanaman" in ada and "np_tanaman" in ada and "metode_tanaman" in ada
+    tanpa = _formulir(Profil())
+    assert "rincian_tanaman" not in tanpa and "np_tanaman" not in tanpa
+    rincian = [b for h in periksa_isian({"rincian_tanaman": "Durian", "metode_tanaman": "pendapatan"}, {})
+               for b in h.rincian]
+    assert any("np_tanaman" in b for b in rincian) and any("tingkat_diskonto_tanaman" in b for b in rincian)
