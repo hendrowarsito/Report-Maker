@@ -103,6 +103,8 @@ KETERANGAN_RUPIAH_DARI_USD = {
 }
 
 KONDISI = ["Sangat baik", "Baik", "Cukup", "Sedang", "Buruk", "Sangat buruk"]
+TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang"}
+
 PILIHAN = {
     "pendekatan_penilaian": [
         "pendekatan biaya (cost approach) yang di dalamnya termasuk pendekatan pasar (market approach)",
@@ -110,7 +112,76 @@ PILIHAN = {
         "pendekatan biaya (cost approach)",
     ],
     "pemilik_hubungan": ["yang dikuasai oleh", "milik"],
+    "tujuan_penugasan": list(TUJUAN.values()),
 }
+
+
+# =============================================================================
+# Profil laporan — dipilih dulu, lalu formulir hanya memuat bagian yang aktif
+# =============================================================================
+
+MAKS_BANGUNAN, MAKS_SARANA = 3, 4
+
+
+@dataclass
+class Profil:
+    tujuan: str = "jaminan"           # nilai tujuan_penugasan
+    pendekatan: str = ""              # nilai pendekatan_penilaian
+    likuidasi: bool = True
+    usd: bool = False
+    bangunan: int = 1
+    sarana: int = 0
+    peralatan: bool = False
+
+
+def kunci_profil(syarat: set[str]) -> set[str]:
+    """Kunci profil yang benar-benar mengatur bagian di template (dari syarat {{#jika …}})."""
+    ada = {k for s in syarat for k in kunci_syarat(s)}
+    calon = {"tujuan_penugasan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
+             "rincian_peralatan"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
+    return ada & calon
+
+
+def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[str], dict[str, str]]:
+    """
+    (data untuk mengevaluasi template, kunci yang dievaluasi, isian awal formulir).
+    Data evaluasi memakai nilai tiruan ("ya") untuk bagian yang aktif; hanya tujuan dan pendekatan
+    yang merupakan isian sungguhan.
+    """
+    ya = lambda b: "ya" if b else ""          # noqa: E731
+    data = {"tujuan_penugasan": profil.tujuan, "pendekatan_penilaian": profil.pendekatan,
+            "nilai_likuidasi": ya(profil.likuidasi), "nilai_pasar_usd": ya(profil.usd),
+            "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan)}
+    for i in range(1, 10):
+        data[f"bangunan{i}_nama"] = ya(i <= profil.bangunan)
+        data[f"sarana{i}_nama"] = ya(i <= profil.sarana)
+    hanya = kunci_profil(syarat)
+    if not profil.pendekatan:
+        hanya.discard("pendekatan_penilaian")
+    isian = {k: data[k] for k in ("tujuan_penugasan", "pendekatan_penilaian") if k in hanya and data[k]}
+    return {k: v for k, v in data.items() if k in hanya}, hanya, isian
+
+
+def terapkan_profil(templates: dict[str, bytes], profil: Profil, syarat: set[str]) -> dict[str, bytes]:
+    """Template dengan bagian profil sudah diselesaikan (syarat lain tetap)."""
+    data, hanya, _ = data_profil(profil, syarat)
+    if not hanya:
+        return templates
+    return {n: template_setelah_kondisi(isi, data, hanya) for n, isi in templates.items()}
+
+
+def tambah_baris_profil(baris: list["BarisFormulir"], isian: dict[str, str]) -> list["BarisFormulir"]:
+    """Isian profil sungguhan (tujuan, pendekatan) ikut di formulir dan sudah terisi."""
+    ada = {b.kunci: b for b in baris}
+    for k, v in isian.items():
+        if k in ada:
+            ada[k].nilai = v
+        else:
+            baris.insert(0, BarisFormulir(
+                kunci=k, label=_label(k), kelompok="Profil laporan", status=PENENTU, nilai=v,
+                petunjuk="Dipilih di profil laporan. Mengatur bagian laporan yang muncul.",
+                pilihan=pilihan_untuk(k)))
+    return baris
 
 
 def pilihan_untuk(kunci: str) -> list[str]:
@@ -129,6 +200,7 @@ class BarisFormulir:
     petunjuk: str = ""
     pilihan: list[str] = field(default_factory=list)
     tipe: str = "teks"
+    nilai: str = ""             # isian awal (dari profil laporan)
 
 
 def _kalimat(teks: str) -> str:
@@ -191,6 +263,8 @@ def susun_formulir(
         for k, _, _ in KOMPONEN:
             if k == "sarana" and not ({"sarana1_nama"} & dasar):
                 continue
+            if k == "bangunan" and not ({"luas_bangunan", "bangunan1_nama"} & dasar):
+                continue
             if k == "peralatan" and not ({"rincian_peralatan"} & dasar):
                 continue
             komponen.append(f"np_{k}")
@@ -209,12 +283,16 @@ def susun_formulir(
         elif k in KETERANGAN_OTOMATIS and (k not in ("nilai_pasar", "nilai_likuidasi") or komponen):
             status = OTOMATIS
             petunjuk = [KETERANGAN_OTOMATIS[k]]
-        elif k == "pemilik_nama" and "debitur_nama" in dasar:
+        elif k == "pemilik_nama" and "debitur_nama" in dasar and "tujuan_penugasan" not in dasar:
+            # lelang lama, atau induk yang profilnya lelang (tujuan_penugasan sudah diselesaikan)
             status = OTOMATIS
             petunjuk = ["Bila kosong = klien_nama (pemohon lelang)."]
         elif k == "pemilik_nama" and "kapal_nama" in dasar:
             status = OTOMATIS
             petunjuk = ["Bila kosong = klien_nama. Isi bila pemilik kapal bukan pemberi tugas."]
+        elif k == "kurs_usd" and "nilai_pasar_usd" in tetap:
+            status = WAJIB      # laporan dalam US$ (profil): padanan Rupiah dihitung dari kurs
+            petunjuk = petunjuk or ["Kurs tengah BI pada tanggal penilaian; padanan Rupiah = US$ × kurs."]
         elif k.startswith("nl_"):
             status = OPSIONAL
             petunjuk = ["Isi hanya bila likuidasi komponen ini tidak memakai diskon_likuidasi."]
@@ -312,7 +390,7 @@ def buat_formulir(
         if b.kelompok != kelompok_lalu:
             kelompok_lalu, warna = b.kelompok, 1 - warna
         isi = terisi.get(b.kunci)
-        nilai = [b.kunci, isi.nilai if isi else "", b.label, b.kelompok, b.status, b.contoh, b.petunjuk]
+        nilai = [b.kunci, isi.nilai if isi else b.nilai, b.label, b.kelompok, b.status, b.contoh, b.petunjuk]
         if len(kolom) > len(KOLOM):
             nilai += [isi.sumber, isi.lokasi, isi.keyakinan, isi.catatan] if isi else ["", "", "", ""]
         for c, v in enumerate(nilai, start=1):

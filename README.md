@@ -369,6 +369,28 @@ sheet *Laporan* (rumah tinggal), *Laporan tanah* (tanah saja, pendekatan pasar,
 keterangan bebas), dan *Laporan hotel* (beberapa sertifikat, keterbatasan
 inspeksi, sarana pelengkap).
 
+### Template induk aset (SPI: jaminan utang dan lelang)
+
+`pustaka/template/LP-Induk-Aset.docx` menggabungkan template agunan dan lelang menjadi
+**satu file**. Perbedaannya diatur oleh satu isian profil:
+
+| `tujuan_penugasan` | Hasilnya |
+|---|---|
+| `jaminan` atau kosong | sama persis dengan `LP-SPI-Agunan.docx`: "indikasi nilai likuidasi", Ruang Lingkup *Penugasan* |
+| `lelang` | sama persis dengan `LP-SPI-Lelang.docx`: "nilai likuidasi", baris EKS DEBITUR, paragraf asal-usul agunan, uraian BPB lengkap, `pemilik_nama` otomatis = `klien_nama` |
+
+Opsi mata uang dari template kapal ikut dibawa: isi `nilai_pasar_usd` (+ `kurs_usd`) untuk
+laporan dalam **US$ dengan padanan Rupiah**. Kotak kesimpulan menjadi US$ + terbilang,
+lalu "setara dengan Rp …"; opini nilai di ringkasan dan paragraf penilaian bab D menyebut
+keduanya; resume mendapat baris *Setara dalam US$*. Nilai Rupiah tetap dihitung dari
+`np_*`. Pemeriksaan ② menandai bila `nilai_pasar_usd × kurs_usd` selisih lebih dari 1%
+dari nilai pasar Rupiah.
+
+Untuk kelima sheet contoh lama, teks hasil induk diuji sama persis dengan template
+agunan/lelang (`tests/test_template_induk.py`). Contoh fiktifnya ada di
+`Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
+*Laporan lelang*, *Laporan lelang tanah*, dan *Laporan US$*.
+
 ### Template laporan lengkap kapal (SPI, penjaminan)
 
 `pustaka/template/LP-SPI-Kapal.docx` adalah laporan penilaian **satu kapal** sebagai
@@ -461,6 +483,14 @@ analisis dihentikan dan muncul tautan ke **Siapkan lembar kerja**.
 Halaman ini dipakai sebelum Mode placeholder.
 
 1. **Pilih template** dari pustaka, atau upload template sendiri.
+   Bila template punya bagian yang diatur profil, muncul **Profil laporan**:
+   tujuan penugasan (jaminan/lelang), mata uang (Rupiah atau US$ + padanan
+   Rupiah), dengan/tanpa nilai likuidasi, pendekatan penilaian, jumlah bangunan,
+   jumlah sarana pelengkap, dan ada/tidaknya mesin. Bagian yang tidak dipilih
+   langsung dibuang, jadi formulir hanya memuat data untuk bagian yang aktif
+   (mis. tujuan jaminan: `debitur_nama` dan `kreditur_asal` tidak muncul).
+   Tujuan dan pendekatan ikut tertulis terisi di formulir. Syarat lain (luas
+   tanah, sertifikat, data opsional) tetap bersyarat seperti biasa.
 2. **Unduh formulir kosong.** Aplikasi membaca template, lalu membuat
    lembar kerja yang hanya berisi data yang dibutuhkan template itu:
    - kolom Label, Kelompok, Status, Contoh isian, dan Petunjuk

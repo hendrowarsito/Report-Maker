@@ -134,7 +134,7 @@ def test_contoh_lembar_kerja_angkanya_konsisten():
     assert contoh
     for f in sorted(PUSTAKA.glob("Contoh lembar kerja*.xlsx")):
         wb = openpyxl.load_workbook(f, data_only=True)
-        spi = "SPI" in f.name
+        spi = "SPI" in f.name or "Induk" in f.name
         for ws in wb.worksheets:
             if ws.title == "Petunjuk":
                 continue

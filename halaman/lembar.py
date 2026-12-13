@@ -21,14 +21,23 @@ from report_maker.ai import get_client
 from report_maker.docx_engine import konteks_placeholder
 from report_maker.formulir import (
     DROPDOWN,
+    MAKS_BANGUNAN,
+    MAKS_SARANA,
     OTOMATIS,
+    PILIHAN,
+    TUJUAN,
     URUTAN_STATUS,
     WAJIB,
     IsianTerisi,
+    Profil,
     baca_contoh_sheet,
     buat_formulir,
+    data_profil,
     kebutuhan_template,
+    kunci_profil,
     susun_formulir,
+    tambah_baris_profil,
+    terapkan_profil,
 )
 from report_maker.isi_ai import KEYAKINAN_AI, isi_formulir_ai, isian_dari_dict, isian_ke_dict
 from report_maker.katalog import daftar_template_pustaka, muat_kamus, muat_katalog
@@ -66,6 +75,45 @@ def _kamus():
 @st.cache_data(show_spinner=False, max_entries=20)
 def _kebutuhan(templates: dict[str, bytes], _frasa: dict, sidik_frasa: str):
     return kebutuhan_template(templates, _frasa)
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _dengan_profil(templates: dict[str, bytes], profil: Profil, syarat: frozenset) -> dict[str, bytes]:
+    return terapkan_profil(templates, profil, set(syarat))
+
+
+def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
+    """Widget profil laporan — hanya untuk bagian yang memang diatur template terpilih."""
+    ada = kunci_profil(keb.syarat)
+    if not ada:
+        return None, {}
+    st.markdown("**Profil laporan** — formulir hanya memuat data untuk bagian yang dipilih di sini.")
+    c1, c2, c3 = st.columns(3)
+    pf = Profil()
+    if "tujuan_penugasan" in ada:
+        label = c1.radio("Tujuan penugasan", list(TUJUAN), key="profil_tujuan", horizontal=True)
+        pf.tujuan = TUJUAN[label]
+    if "nilai_pasar_usd" in ada:
+        pf.usd = c2.radio("Mata uang laporan", ["Rupiah", "US$ + padanan Rupiah"], key="profil_mu",
+                          horizontal=True) != "Rupiah"
+    if "nilai_likuidasi" in ada:
+        pf.likuidasi = c3.toggle("Dengan nilai likuidasi", value=True, key="profil_likuidasi")
+    if "pendekatan_penilaian" in ada:
+        lain = "(diisi sendiri di lembar kerja)"
+        pilih = st.selectbox("Pendekatan penilaian", [*PILIHAN["pendekatan_penilaian"], lain], key="profil_pdk")
+        pf.pendekatan = "" if pilih == lain else pilih
+    n_bgn = sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0)
+    n_srn = sum(1 for k in ada if k.startswith("sarana"))
+    d1, d2, d3 = st.columns(3)
+    if n_bgn:
+        pf.bangunan = int(d1.number_input("Jumlah bangunan", 0, min(n_bgn, MAKS_BANGUNAN) if n_bgn > 1 else 1,
+                                          value=1, key="profil_bangunan"))
+    if n_srn:
+        pf.sarana = int(d2.number_input("Jumlah sarana pelengkap", 0, min(n_srn, MAKS_SARANA), value=1,
+                                        key="profil_sarana"))
+    if "rincian_peralatan" in ada:
+        pf.peralatan = d3.toggle("Ada mesin/peralatan", value=False, key="profil_peralatan")
+    return pf, data_profil(pf, keb.syarat)[2]
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
@@ -117,8 +165,12 @@ if not templates:
     st.stop()
 
 frasa, _, _ = frasa_aktif()
-keb = _kebutuhan(templates, frasa, hashlib.md5(repr(sorted(frasa)).encode()).hexdigest())
-baris = susun_formulir(keb, _kamus(), contoh)
+sidik_frasa = hashlib.md5(repr(sorted(frasa)).encode()).hexdigest()
+keb = _kebutuhan(templates, frasa, sidik_frasa)
+profil, isian_profil = _profil(keb)
+if profil is not None:
+    keb = _kebutuhan(_dengan_profil(templates, profil, frozenset(keb.syarat)), frasa, sidik_frasa)
+baris = tambah_baris_profil(susun_formulir(keb, _kamus(), contoh), isian_profil)
 nama_dasar = Path(next(iter(templates))).stem if len(templates) == 1 else "laporan"
 
 # ---------------------------------------------------------------------------
@@ -305,11 +357,12 @@ for k, n in zip(dfe["Key"], dfe["Nilai"]):
 final: dict[str, IsianTerisi] = {}
 for b in baris:
     v = isian.get(b.kunci)
-    nilai = suntingan.get(b.kunci, v.nilai if v else "")
+    nilai = suntingan.get(b.kunci, v.nilai if v else b.nilai)
     if not nilai:
         continue
     if v is None or b.kunci in suntingan:
-        final[b.kunci] = IsianTerisi(nilai, "Diisi penilai" if b.kunci in suntingan else "", "", "", "")
+        asal = "Diisi penilai" if b.kunci in suntingan else ("Profil laporan" if nilai == b.nilai else "")
+        final[b.kunci] = IsianTerisi(nilai, asal, "", "", "")
     else:
         final[b.kunci] = v
 st.caption(

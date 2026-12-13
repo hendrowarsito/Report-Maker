@@ -161,8 +161,10 @@ def lengkapi_otomatis(
     set_("jumlah_bidang", _isi(d, "jumlah_sertifikat"), "sama dengan jumlah_sertifikat — isi bila berbeda")
 
     set_("tanggal_inspeksi", _isi(d, "tanggal_penilaian"), "sama dengan tanggal_penilaian — isi bila berbeda")
-    # Laporan lelang: pemohon lelang (pemberi tugas) yang menguasai properti
-    if "debitur_nama" in dibutuhkan:
+    # Laporan lelang: pemohon lelang (pemberi tugas) yang menguasai properti.
+    # Template induk memakai tujuan_penugasan; template lelang lama cukup dari adanya debitur_nama.
+    if ("tujuan_penugasan" in dibutuhkan and _isi(d, "tujuan_penugasan").lower() == "lelang") or (
+            "tujuan_penugasan" not in dibutuhkan and "debitur_nama" in dibutuhkan):
         set_("pemilik_nama", _isi(d, "klien_nama"), "sama dengan klien_nama (pemohon lelang)")
     # Laporan kapal: pemilik kapal umumnya pemberi tugas
     if "kapal_nama" in dibutuhkan:
@@ -310,6 +312,14 @@ def periksa_isian(
         if komp and n is not None and abs(sum(komp) - n) > 1:
             angka.append(f"Jumlah `{awal}_*` = {format_ribuan(sum(komp))}, tidak sama dengan `{total}` "
                          f"({format_ribuan(n)})")
+    # Nilai US$ dan Rupiah harus sepadan menurut kurs (selisih pembulatan ≤ 1% masih wajar)
+    if kurs := _angka(data, "kurs_usd"):
+        for total in ("nilai_pasar", "nilai_likuidasi"):
+            usd, rp = _angka(data, f"{total}_usd"), _angka(data, total)
+            if usd is not None and rp and abs(usd * kurs - rp) > 0.01 * rp:
+                angka.append(f"`{total}_usd` × `kurs_usd` = Rp {format_ribuan(round(usd * kurs))}, tidak sepadan "
+                             f"dengan `{total}` (Rp {format_ribuan(round(rp))}) — samakan, atau kosongkan nilai "
+                             "Rupiah/komponen agar dihitung dari US$ × kurs")
     if angka:
         hasil.append(Hasil("error", "Angka di lembar kerja tidak saling cocok", angka))
 

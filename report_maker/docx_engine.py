@@ -283,16 +283,22 @@ def pindai_kondisi(docx_bytes: bytes) -> LaporanKondisi:
     return terapkan_kondisi(Document(BytesIO(docx_bytes)), None)
 
 
-def template_setelah_kondisi(docx_bytes: bytes, data: dict[str, str]) -> bytes:
+def template_setelah_kondisi(docx_bytes: bytes, data: dict[str, str], hanya: set[str] | None = None) -> bytes:
     """
     Template dengan bagian bersyarat sudah diselesaikan, placeholder belum diisi.
     Pembanding untuk bandingkan_format: paragraf yang dibuang kondisi memang
     sengaja hilang, selebihnya hanya isi teks yang boleh berubah.
+    hanya: selesaikan hanya syarat yang kuncinya semua ada di himpunan ini (profil laporan);
+    syarat lain dan baris berulang dibiarkan.
     """
     doc = Document(BytesIO(docx_bytes))
     ada_penanda = bool(collect_placeholders(doc, penanda=True) - collect_placeholders(doc))
     if ada_penanda:
-        terapkan_kondisi(doc, data)
+        terapkan_kondisi(doc, data, hanya)
+    if hanya is not None:
+        out = BytesIO()
+        doc.save(out)
+        return out.getvalue()
     if not perbanyak_paragraf(doc, data) and not ada_penanda:
         return docx_bytes
     out = BytesIO()

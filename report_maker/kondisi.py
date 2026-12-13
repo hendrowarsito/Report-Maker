@@ -193,7 +193,12 @@ def _antara(awal, akhir) -> list:
     return hasil
 
 
-def _proses_blok(root, data: dict | None, lap: LaporanKondisi) -> None:
+def _bisa(syarat: str, hanya: set[str] | None) -> bool:
+    """Evaluasi sebagian: hanya syarat yang semua kuncinya ada di `hanya`."""
+    return hanya is None or set(kunci_syarat(syarat)) <= hanya
+
+
+def _proses_blok(root, data: dict | None, lap: LaporanKondisi, hanya: set[str] | None = None) -> None:
     tumpuk: list[dict] = []
     for p in list(root.iter(_W_P)):
         teks = _teks_p(p).strip()
@@ -222,7 +227,7 @@ def _proses_blok(root, data: dict | None, lap: LaporanKondisi) -> None:
                     "(sama-sama di badan dokumen, atau di sel tabel yang sama)."
                 )
                 continue
-            if data is None:
+            if data is None or not _bisa(b["syarat"], hanya):
                 continue
             k.hasil = evaluasi(b["syarat"], data) != k.negasi
             if b["lain"] is not None:
@@ -267,27 +272,36 @@ def _hapus_rentang(t_elems: list, rentang: list[tuple[int, int]]) -> None:
             posisi = ujung
 
 
-def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti) -> None:
+def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti,
+                    hanya: set[str] | None = None) -> None:
     for para in paragraf:
         teks = "".join(t.text or "" for t in para._element.iter(_W_T))
         if "{{" not in teks:
             continue
-        for _ in range(50):
-            m = POLA_SEBARIS.search(teks)
+        samar = teks       # evaluasi sebagian: syarat yang tak dievaluasi disamarkan (panjang sama)
+        for _ in range(500):
+            m = POLA_SEBARIS.search(samar)
             if not m:
                 break
             jenis, syarat, ya, tidak = m.groups()
+            if data is not None and not _bisa(syarat, hanya):
+                # biarkan apa adanya; disamarkan agar syarat pembungkusnya tetap bisa diselesaikan
+                samar = samar[: m.start()] + "\x01" * (m.end() - m.start()) + samar[m.end():]
+                continue
             k = Kondisi(syarat, "sebaris", jenis == "jika_tidak")
             lap.kondisi.append(k)
             if data is None:
-                teks = teks[: m.start()] + teks[m.end():]
+                teks = samar = teks[: m.start()] + teks[m.end():]
                 continue
             k.hasil = evaluasi(syarat, data) != k.negasi
-            _hapus_rentang(list(para._element.iter(_W_T)), _rentang_dibuang(m, k.hasil))
+            rentang = _rentang_dibuang(m, k.hasil)
+            _hapus_rentang(list(para._element.iter(_W_T)), rentang)
             teks = "".join(t.text or "" for t in para._element.iter(_W_T))
+            for awal, akhir in sorted(rentang, reverse=True):
+                samar = samar[:awal] + samar[akhir:]
         # Penanda yang tersisa di paragraf berisi teks lain = tidak berpasangan
         sisa = POLA_PENANDA.findall(teks)
-        if sisa and not POLA_PENANDA.fullmatch(teks.strip()):
+        if sisa and hanya is None and not POLA_PENANDA.fullmatch(teks.strip()):
             lap.galat.append(
                 f"Penanda bersyarat tidak lengkap di paragraf: “{teks.strip()[:80]}”. "
                 "Penanda blok harus berdiri sendiri di paragrafnya; penanda sebaris harus "
@@ -295,18 +309,20 @@ def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti) -> 
             )
 
 
-def terapkan_kondisi(doc, data: dict | None) -> LaporanKondisi:
+def terapkan_kondisi(doc, data: dict | None, hanya: set[str] | None = None) -> LaporanKondisi:
     """
     Selesaikan semua bagian bersyarat di dokumen (badan, header, footer).
     data=None: hanya pindai (daftar kondisi + galat), dokumen tidak diubah.
+    hanya: selesaikan sebagian — hanya syarat yang semua kuncinya ada di himpunan ini
+    (mis. kunci profil laporan); syarat lain dibiarkan apa adanya.
     """
     from .docx_engine import _replace_in_para_xml, iter_all_paragraphs, bagian_dokumen
 
     lap = LaporanKondisi()
     for root in bagian_dokumen(doc):
-        _proses_blok(root, data, lap)
+        _proses_blok(root, data, lap, hanya)
     if data is not None:
-        _proses_sebaris(iter_all_paragraphs(doc), data, lap, _replace_in_para_xml)
+        _proses_sebaris(iter_all_paragraphs(doc), data, lap, _replace_in_para_xml, hanya)
     else:
         _proses_sebaris(iter_all_paragraphs(doc), None, lap, None)
     return lap
