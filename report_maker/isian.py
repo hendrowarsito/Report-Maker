@@ -281,9 +281,9 @@ def periksa_isian(
     if hub and "kuasa" not in hub and "milik" not in hub:
         saklar.append(f"`pemilik_hubungan` = “{hub}” — gunakan 'yang dikuasai oleh' atau 'milik'")
     tujuan = _isi(data, "tujuan_penugasan").lower()
-    if tujuan and not any(t in tujuan for t in ("jaminan", "lelang", "keuangan", "transaksi")):
+    if tujuan and not any(t in tujuan for t in ("jaminan", "lelang", "keuangan", "sewa", "transaksi")):
         saklar.append(f"`tujuan_penugasan` = “{tujuan}” — gunakan 'jaminan', 'lelang', 'pelaporan keuangan', "
-                      "atau 'transaksi'; selain itu laporan memakai teks jaminan")
+                      "'sewa', atau 'transaksi'; selain itu laporan memakai teks jaminan")
     jenis = _isi(data, "jenis_obyek").lower()
     if jenis and jenis not in ("properti", "kapal"):
         saklar.append(f"`jenis_obyek` = “{jenis}” — gunakan 'properti' atau 'kapal'; selain itu laporan "
@@ -294,6 +294,15 @@ def periksa_isian(
     if "keuangan" in tujuan and _isi(data, "nilai_likuidasi"):
         saklar.append("Tujuan pelaporan keuangan (nilai wajar) tetapi nilai likuidasi terisi — kosongkan "
                       "`diskon_likuidasi`/`nilai_likuidasi` bila tidak diminta")
+    if "sewa" in tujuan:
+        if _isi(data, "nilai_likuidasi"):
+            saklar.append("Tujuan sewa (nilai sewa pasar) tetapi nilai likuidasi terisi — kosongkan "
+                          "`diskon_likuidasi`/`nilai_likuidasi`")
+        if not _isi(data, "periode_sewa"):
+            saklar.append("Tujuan sewa tetapi `periode_sewa` kosong — isi 'per tahun' atau 'per bulan'")
+        if "perbandingan" not in _isi(data, "metode_sewa").lower() and not _isi(data, "tingkat_pengembalian_sewa"):
+            saklar.append("Nilai sewa dengan metode tingkat pengembalian tetapi `tingkat_pengembalian_sewa` kosong "
+                          "(atau isi `metode_sewa` = 'perbandingan data sewa')")
     if "pendapatan" in pdk and not (_isi(data, "tingkat_kapitalisasi") or _isi(data, "tingkat_diskonto")):
         saklar.append("Pendekatan pendapatan dipakai tetapi `tingkat_kapitalisasi` (atau `tingkat_diskonto` untuk "
                       "DCF) kosong")

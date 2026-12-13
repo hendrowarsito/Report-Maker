@@ -392,6 +392,7 @@ Laporan properti SPI diatur oleh tujuan penugasan:
 | `jaminan` atau kosong | sama persis dengan `LP-SPI-Agunan.docx`: "indikasi nilai likuidasi", Ruang Lingkup *Penugasan* |
 | `lelang` | sama persis dengan `LP-SPI-Lelang.docx`: "nilai likuidasi", baris EKS DEBITUR, paragraf asal-usul agunan, uraian BPB lengkap, `pemilik_nama` otomatis = `klien_nama` |
 | `pelaporan keuangan` | **nilai wajar**: setiap "nilai pasar" di laporan menjadi "nilai wajar" (*fair value*), dasar nilai memakai definisi PSAK 113 (dahulu PSAK 68); `hierarki_nilai_wajar` (mis. Level 2) opsional |
+| `sewa` | **nilai sewa pasar** (*market rent*, draf perlu QC): "nilai pasar" menjadi "nilai sewa pasar", definisi nilai sewa pasar di Dasar Nilai, nilai ditulis dengan `periode_sewa` ("Rp … per tahun", terbilang "… RUPIAH PER TAHUN"), bab D mendapat PENENTUAN NILAI SEWA PASAR; tanpa nilai likuidasi |
 | `transaksi` | teks jaminan tanpa nilai likuidasi (kosongkan `diskon_likuidasi`) |
 
 Blok tambahan (tahap 2, **draf dari KEPI & SPI dan PSAK 113, perlu QC** sebelum dipakai untuk
@@ -403,11 +404,12 @@ laporan final):
 | `metode_pendapatan` memuat "DCF"/"terdiskonto" | arus kas terdiskonto: `periode_proyeksi`, `tingkat_diskonto`, `tingkat_kapitalisasi_terminal`; selain itu kapitalisasi langsung dengan `tingkat_kapitalisasi` |
 | `rekonsiliasi_bobot` (satu pendekatan per baris) | bagian REKONSILIASI NILAI + `alasan_rekonsiliasi` |
 | `rincian_peralatan` | bab D: PENILAIAN MESIN DAN PERALATAN (pendekatan biaya, `umur_ekonomis_mesin`); bab E seperti sebelumnya |
+| `metode_sewa` (tujuan sewa) | "perbandingan data sewa": nilai sewa dari data sewa pembanding, uraian pendekatan ikut menyebut nilai sewa pasar. Selain itu **tingkat pengembalian**: `nilai_properti` (opsional) × `tingkat_pengembalian_sewa` (+ `alasan_tingkat_pengembalian`); uraian pendekatan tetap menghitung nilai pasar properti. `uraian_sewa` opsional; `asumsi_sewa` kosong = kalimat baku persyaratan sewa. Isi `np_*` dengan nilai sewa per komponen |
 | `rincian_kendaraan` (satu kendaraan per baris) + `np_kendaraan` | bab D: PENILAIAN KENDARAAN (pendekatan pasar); bab E: KENDARAAN; baris Kendaraan di resume |
 
 Tanpa nilai likuidasi, resume tidak lagi menampilkan kolom likuidasi berisi "-". Pemeriksaan ②
-mengingatkan bila `tujuan_penugasan` tidak dikenal, bila pelaporan keuangan masih memuat nilai
-likuidasi, atau bila pendekatan pendapatan dipakai tanpa tingkat kapitalisasi/diskonto.
+mengingatkan bila `tujuan_penugasan` tidak dikenal, bila pelaporan keuangan atau sewa masih memuat nilai
+likuidasi, bila tujuan sewa tanpa `periode_sewa` atau tanpa `tingkat_pengembalian_sewa`, atau bila pendekatan pendapatan dipakai tanpa tingkat kapitalisasi/diskonto.
 
 Opsi mata uang dari template kapal ikut dibawa: isi `nilai_pasar_usd` (+ `kurs_usd`) untuk
 laporan dalam **US$ dengan padanan Rupiah**. Kotak kesimpulan menjadi US$ + terbilang,
@@ -424,7 +426,7 @@ maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsi
 pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
-pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan POJK*,
+pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan sewa*, *Laporan POJK*,
 *Laporan POJK bangunan*, *Laporan kapal*, dan *Laporan kapal tug boat*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)
@@ -522,7 +524,7 @@ Halaman ini dipakai sebelum Mode placeholder.
 1. **Pilih template** dari pustaka, atau upload template sendiri.
    Bila template punya bagian yang diatur profil, muncul **Profil laporan**:
    jenis obyek (properti atau kapal), standar laporan (SPI atau SPI + POJK; kapal selalu
-   SPI, dan untuk kapal pilihan bangunan/sarana/mesin/kendaraan disembunyikan), tujuan penugasan (jaminan, lelang, pelaporan keuangan, transaksi), mata uang
+   SPI, dan untuk kapal pilihan bangunan/sarana/mesin/kendaraan disembunyikan), tujuan penugasan (jaminan, lelang, pelaporan keuangan, sewa, transaksi), mata uang
    (Rupiah atau US$ + padanan Rupiah), dengan/tanpa nilai likuidasi (bawaannya ikut
    tujuan), pendekatan penilaian (termasuk pendapatan), jumlah bangunan, jumlah sarana
    pelengkap, serta ada/tidaknya mesin dan kendaraan. Bagian yang tidak dipilih

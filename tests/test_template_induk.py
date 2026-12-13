@@ -289,3 +289,48 @@ def test_pemisah_seksi_ikut_dibuang_bila_tata_letaknya_sama():
     tanpa = Document(BytesIO(isi_dokumen(buf.getvalue(), {}, (), kondisi=True)[0]))
     assert len(ada.sections) == 2 and len(tanpa.sections) == 1
     assert [p.text for p in tanpa.paragraphs if p.text] == ["satu", "dua"]
+
+
+# ----------------------------------------------------------------------------- Sewa (nilai sewa pasar)
+def test_sewa_metode_tingkat_pengembalian():
+    baris, sisa = _isi(INDUK.read_bytes(), _sheet(CONTOH, "Laporan sewa"))
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "dasar nilai yang digunakan dalam penilaian ini adalah nilai sewa pasar (*market rent*)" in teks.replace(
+        "(market rent)", "(*market rent*)")
+    assert "Rp 2.089.488.000,00 per tahun" in teks and "RIBU RUPIAH PER TAHUN )" in teks
+    assert "Opini Nilai (Nilai Sewa Pasar)" in teks and "PENENTUAN NILAI SEWA PASAR" in teks
+    assert "Nilai Sewa = Nilai Properti × Tingkat Pengembalian Sewa" in teks and "Rp 26.118.600.000,00" in teks
+    # uraian pendekatan tetap menghitung nilai pasar properti
+    assert "Nilai Pasar = BPB – (BPB × Penyusutan/Depresiasi) + Nilai Pasar Tanah" in teks
+    assert "likuidasi" not in teks.lower()
+
+
+def test_sewa_metode_perbandingan_data_sewa():
+    data = {**_sheet(CONTOH, "Laporan sewa"), "metode_sewa": "perbandingan data sewa",
+            "pendekatan_penilaian": "pendekatan pasar (market approach)"}
+    baris, sisa = _isi(INDUK.read_bytes(), data)
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "melalui perbandingan data sewa" in teks and "Nilai Sewa = Nilai Properti" not in teks
+    assert "Tempel ringkasan perhitungan nilai sewa pasar tanah (data pembanding)" in teks
+
+
+def test_profil_dan_periksa_sewa():
+    sewa = _formulir(Profil(tujuan="sewa", likuidasi=False))
+    assert sewa["tujuan_penugasan"].nilai == "sewa" and sewa["periode_sewa"].status == "Wajib"
+    assert "metode_sewa" in sewa and "diskon_likuidasi" not in sewa and "hierarki_nilai_wajar" not in sewa
+    assert "metode_sewa" not in _formulir(Profil())
+    rincian = [b for h in periksa_isian({"tujuan_penugasan": "sewa", "diskon_likuidasi": "30%",
+                                          "nilai_likuidasi": "1"}, {}) for b in h.rincian]
+    assert any("periode_sewa" in b for b in rincian) and any("tingkat_pengembalian_sewa" in b for b in rincian)
+    assert any("Tujuan sewa" in b and "likuidasi" in b for b in rincian)
+
+
+def test_evaluasi_sebagian_dan_yang_pasti_salah():
+    doc = Document()
+    doc.add_paragraph("A{{#jika t ~ sewa & m ~ banding}}B{{/jika}}C{{#jika t ~ jual & m}}D{{/jika}}")
+    buf = BytesIO()
+    doc.save(buf)
+    hasil = Document(BytesIO(template_setelah_kondisi(buf.getvalue(), {"t": "jual"}, {"t"})))
+    assert hasil.paragraphs[0].text == "AC{{#jika t ~ jual & m}}D{{/jika}}"

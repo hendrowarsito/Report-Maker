@@ -104,7 +104,8 @@ KETERANGAN_RUPIAH_DARI_USD = {
 
 KONDISI = ["Sangat baik", "Baik", "Cukup", "Sedang", "Buruk", "Sangat buruk"]
 TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang",
-          "Pelaporan keuangan (nilai wajar)": "pelaporan keuangan", "Transaksi / umum": "transaksi"}
+          "Pelaporan keuangan (nilai wajar)": "pelaporan keuangan", "Penentuan sewa (nilai sewa pasar)": "sewa",
+          "Transaksi / umum": "transaksi"}
 TUJUAN_LIKUIDASI = {"jaminan", "lelang"}      # tujuan yang lazim memakai nilai likuidasi
 JENIS_OBYEK = {"Properti (tanah & bangunan)": "properti", "Kapal": "kapal"}
 STANDAR = {"SPI": "SPI", "SPI + POJK (pasar modal)": "SPI + POJK"}
@@ -122,6 +123,8 @@ PILIHAN = {
     "metode_pendapatan": ["kapitalisasi langsung (direct capitalization)",
                           "arus kas terdiskonto (discounted cash flow/DCF)"],
     "pemilik_hubungan": ["yang dikuasai oleh", "milik"],
+    "periode_sewa": ["per tahun", "per bulan"],
+    "metode_sewa": ["perbandingan data sewa", "tingkat pengembalian (nilai properti × tingkat pengembalian)"],
     "tujuan_penugasan": list(TUJUAN.values()),
     "jenis_obyek": list(JENIS_OBYEK.values()),
     "standar_laporan": list(STANDAR.values()),

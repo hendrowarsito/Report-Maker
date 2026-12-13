@@ -228,9 +228,15 @@ def _antara(awal, akhir) -> list:
     return hasil
 
 
-def _bisa(syarat: str, hanya: set[str] | None) -> bool:
-    """Evaluasi sebagian: hanya syarat yang semua kuncinya ada di `hanya`."""
-    return hanya is None or set(kunci_syarat(syarat)) <= hanya
+def _bisa(syarat: str, hanya: set[str] | None, data: dict | None = None) -> bool:
+    """
+    Evaluasi sebagian: syarat yang semua kuncinya ada di `hanya` — atau syarat "a & b" yang salah satu
+    bagiannya (dengan kunci di `hanya`) sudah pasti salah, sehingga hasilnya pasti salah.
+    """
+    if hanya is None or set(kunci_syarat(syarat)) <= hanya:
+        return True
+    return data is not None and any(
+        set(kunci_syarat(b)) <= hanya and not evaluasi(b, data) for b in syarat.split("&"))
 
 
 def _proses_blok(root, data: dict | None, lap: LaporanKondisi, hanya: set[str] | None = None) -> None:
@@ -262,7 +268,7 @@ def _proses_blok(root, data: dict | None, lap: LaporanKondisi, hanya: set[str] |
                     "(sama-sama di badan dokumen, atau di sel tabel yang sama)."
                 )
                 continue
-            if data is None or not _bisa(b["syarat"], hanya):
+            if data is None or not _bisa(b["syarat"], hanya, data):
                 continue
             k.hasil = evaluasi(b["syarat"], data) != k.negasi
             if b["lain"] is not None:
@@ -319,7 +325,7 @@ def _proses_sebaris(paragraf, data: dict | None, lap: LaporanKondisi, ganti,
             if not m:
                 break
             jenis, syarat, ya, tidak = m.groups()
-            if data is not None and not _bisa(syarat, hanya):
+            if data is not None and not _bisa(syarat, hanya, data):
                 # biarkan apa adanya; disamarkan agar syarat pembungkusnya tetap bisa diselesaikan
                 samar = samar[: m.start()] + "\x01" * (m.end() - m.start()) + samar[m.end():]
                 continue
