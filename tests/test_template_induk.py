@@ -11,7 +11,7 @@ from report_maker.docx_engine import (bandingkan_format, collect_placeholders, i
                                       template_setelah_kondisi)
 from report_maker.formulir import (Profil, data_profil, kebutuhan_template, susun_formulir, tambah_baris_profil,
                                    terapkan_profil)
-from report_maker.frasa import isi_frasa, muat_frasa
+from report_maker.frasa import isi_frasa, kebutuhan_frasa, muat_frasa
 from report_maker.isian import lengkapi_otomatis, periksa_isian
 from report_maker.katalog import muat_kamus, periksa_placeholder
 from report_maker.kondisi import terapkan_sebaris
@@ -32,14 +32,17 @@ def _sheet(berkas: str, sheet: str) -> dict[str, str]:
 
 def _isi(tpl: bytes, data: dict) -> tuple[list[str], list[str]]:
     ph = collect_placeholders(Document(BytesIO(tpl)))
+    frasa = muat_frasa((PUSTAKA / "frasa.xlsx").read_bytes())
+    ph |= kebutuhan_frasa(frasa, {p for p in ph if p.startswith("frasa_")})     # placeholder di dalam frasa
     dibutuhkan = ph | {_GAYA.sub("", p) for p in ph} | {d for p in ph if (d := pecah_turunan(p)[0])}
     d = dict(data)
-    d.update({k: t.nilai for k, t in lengkapi_otomatis(d, dibutuhkan, format_spi=True).items()})
+    # aturan aplikasi (halaman/placeholder.py): format SPI bila template memakai resume likuidasi
+    fmt = "nilai_likuidasi_ribuan" in dibutuhkan
+    d.update({k: t.nilai for k, t in lengkapi_otomatis(d, dibutuhkan, format_spi=fmt).items()})
     tb, _ = generate_auto_terbilang(d, ph)
     d.update(tb)
     d.update(buat_turunan_gaya(d, ph))
-    d.update(isi_frasa(muat_frasa((PUSTAKA / "frasa.xlsx").read_bytes()),
-                       {p for p in ph if p.startswith("frasa_")}, d).nilai)
+    d.update(isi_frasa(frasa, {p for p in ph if p.startswith("frasa_")}, d).nilai)
     out, _, sisa = isi_dokumen(tpl, d, (), kondisi=True)
     doc = Document(BytesIO(out))
     baris = [p.text for p in doc.paragraphs] + [" | ".join(c.text for c in r.cells) for t in doc.tables
@@ -64,16 +67,23 @@ def test_semua_placeholder_induk_ada_di_kamus():
     ("LP-SPI-Lelang", "Laporan", {"tujuan_penugasan": "lelang"}),
     ("LP-SPI-Lelang", "Laporan tanah", {"tujuan_penugasan": "lelang"}),
     ("LP-SPI-Lelang", "Laporan hotel", {"tujuan_penugasan": "lelang"}),
+    ("LP-POJK-Properti", "Laporan", {"standar_laporan": "SPI + POJK"}),
+    ("LP-POJK-Properti", "Laporan bangunan", {"standar_laporan": "SPI + POJK"}),
+    ("LP-SPI-Kapal", "Laporan", {"jenis_obyek": "kapal"}),
+    ("LP-SPI-Kapal", "Laporan tug boat", {"jenis_obyek": "kapal"}),
 ])
 def test_induk_identik_dengan_template_lama(lama, sheet, tambah):
     """Selama template lama masih ada: teks hasil induk harus sama persis."""
     if not (T / f"{lama}.docx").exists():
         pytest.skip("template lama sudah dihapus")
-    data = _sheet(f"Contoh lembar kerja {lama}.xlsx", sheet)
-    hasil_lama, _ = _isi((T / f"{lama}.docx").read_bytes(), data)
+    contoh = {"LP-POJK-Properti": "LP-POJK"}.get(lama, lama)
+    data = _sheet(f"Contoh lembar kerja {contoh}.xlsx", sheet)
+    hasil_lama, sisa_lama = _isi((T / f"{lama}.docx").read_bytes(), data)
     hasil_induk, sisa = _isi(INDUK.read_bytes(), {**data, **tambah})
     assert hasil_induk == hasil_lama
     assert not sisa
+    jumlah_seksi = lambda tpl, d: len(Document(BytesIO(isi_dokumen(tpl, d, (), kondisi=True)[0])).sections)  # noqa: E731
+    assert jumlah_seksi(INDUK.read_bytes(), {**data, **tambah}) == jumlah_seksi((T / f"{lama}.docx").read_bytes(), data)
 
 
 def test_contoh_induk_jaminan_lelang_dan_usd():
@@ -124,7 +134,8 @@ def test_evaluasi_sebagian_hanya_kunci_profil():
     tpl = INDUK.read_bytes()
     syarat = {k.syarat for k in pindai_kondisi(tpl).kondisi}
     data, hanya, isian = data_profil(Profil(tujuan="lelang"), syarat)
-    assert "tujuan_penugasan" in hanya and isian == {"tujuan_penugasan": "lelang"}
+    assert "tujuan_penugasan" in hanya
+    assert isian == {"tujuan_penugasan": "lelang", "jenis_obyek": "properti", "standar_laporan": "SPI"}
     hasil = template_setelah_kondisi(tpl, data, hanya)
     sisa = {" ".join(k.syarat.split()) for k in pindai_kondisi(hasil).kondisi}
     assert not any("tujuan_penugasan" in s for s in sisa)
@@ -230,3 +241,51 @@ def test_profil_kendaraan_dan_pendapatan_di_formulir():
     assert {"rincian_kendaraan", "np_kendaraan", "rincian_peralatan", "np_peralatan"} <= set(dengan)
     assert {"metode_pendapatan", "tingkat_kapitalisasi", "tingkat_diskonto", "hierarki_nilai_wajar"} <= set(dengan)
     assert dengan["tujuan_penugasan"].nilai == "pelaporan keuangan"
+
+
+# ----------------------------------------------------------------------------- POJK & kapal di induk
+def test_profil_kapal_dan_pojk():
+    properti = _formulir(Profil())
+    assert properti["jenis_obyek"].nilai == "properti" and properti["standar_laporan"].nilai == "SPI"
+    assert "kapal_nama" not in properti and "klien_nama_kapital" not in properti
+
+    kapal = _formulir(Profil(jenis_obyek="kapal", usd=True, bangunan=0))
+    assert kapal["jenis_obyek"].nilai == "kapal"
+    assert "kapal_nama" in kapal and "grosse_akta_nomor" in kapal and "luas_tanah" not in kapal
+    assert kapal["pemilik_nama"].status == "Otomatis bila kosong"
+
+    pojk = _formulir(Profil(standar="SPI + POJK"))
+    assert pojk["standar_laporan"].nilai == "SPI + POJK"
+    assert "klien_nama_kapital" in pojk or "klien_bidang_usaha" in pojk
+    assert "kapal_nama" not in pojk
+
+
+def test_isian_otomatis_mengikuti_jenis_dan_standar():
+    dib = {"jenis_obyek", "standar_laporan", "pemilik_nama", "kapal_nama", "rincian_nilai", "nilai_pasar"}
+    data = {"klien_nama": "PT Contoh", "np_tanah": "1000000", "luas_tanah": "100"}
+    properti = lengkapi_otomatis({**data, "jenis_obyek": "properti"}, dib)
+    assert "pemilik_nama" not in properti                         # induk properti: pemilik tidak disalin
+    assert properti["rincian_nilai"].nilai.startswith("-\tTanah (100 m²)")
+    kapal = lengkapi_otomatis({**data, "jenis_obyek": "kapal"}, dib)
+    assert kapal["pemilik_nama"].nilai == "PT Contoh"
+    pojk = lengkapi_otomatis({**data, "standar_laporan": "SPI + POJK"}, dib)
+    assert pojk["rincian_nilai"].nilai == "Tanah\t1.000"              # format POJK: tanpa nomor & luas
+    judul = [b for h in periksa_isian({"jenis_obyek": "kapal", "standar_laporan": "SPI + POJK"}, {}) for b in h.rincian]
+    assert any("format POJK hanya untuk properti" in b for b in judul)
+
+
+def test_pemisah_seksi_ikut_dibuang_bila_tata_letaknya_sama():
+    from docx.enum.section import WD_SECTION
+    doc = Document()
+    doc.add_paragraph("satu")
+    doc.add_paragraph("{{#jika x}}")
+    doc.add_paragraph("seksi khusus")
+    doc.add_section(WD_SECTION.NEW_PAGE)        # pemisah: paragraf terakhir sebelum section baru
+    doc.add_paragraph("{{/jika}}")
+    doc.add_paragraph("dua")
+    buf = BytesIO()
+    doc.save(buf)
+    ada = Document(BytesIO(isi_dokumen(buf.getvalue(), {"x": "ya"}, (), kondisi=True)[0]))
+    tanpa = Document(BytesIO(isi_dokumen(buf.getvalue(), {}, (), kondisi=True)[0]))
+    assert len(ada.sections) == 2 and len(tanpa.sections) == 1
+    assert [p.text for p in tanpa.paragraphs if p.text] == ["satu", "dua"]

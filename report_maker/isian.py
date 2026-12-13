@@ -92,6 +92,8 @@ def lengkapi_otomatis(
     """
     d = dict(data)
     hasil: dict[str, Turunan] = {}
+    if "pojk" in _isi(d, "standar_laporan").lower():
+        format_spi = False      # template induk dengan standar SPI + POJK: resume format POJK
 
     def set_(k: str, nilai: str, asal: str) -> None:
         if k in dibutuhkan and not _isi(d, k) and nilai:
@@ -170,7 +172,8 @@ def lengkapi_otomatis(
             "tujuan_penugasan" not in dibutuhkan and "debitur_nama" in dibutuhkan):
         set_("pemilik_nama", _isi(d, "klien_nama"), "sama dengan klien_nama (pemohon lelang)")
     # Laporan kapal: pemilik kapal umumnya pemberi tugas
-    if "kapal_nama" in dibutuhkan:
+    # Template induk: hanya bila jenis_obyek = kapal; template kapal lama: dari adanya kapal_nama.
+    if (_isi(d, "jenis_obyek").lower() == "kapal") if "jenis_obyek" in dibutuhkan else "kapal_nama" in dibutuhkan:
         set_("pemilik_nama", _isi(d, "klien_nama"), "sama dengan klien_nama — isi bila pemilik kapal berbeda")
     return hasil
 
@@ -281,6 +284,13 @@ def periksa_isian(
     if tujuan and not any(t in tujuan for t in ("jaminan", "lelang", "keuangan", "transaksi")):
         saklar.append(f"`tujuan_penugasan` = “{tujuan}” — gunakan 'jaminan', 'lelang', 'pelaporan keuangan', "
                       "atau 'transaksi'; selain itu laporan memakai teks jaminan")
+    jenis = _isi(data, "jenis_obyek").lower()
+    if jenis and jenis not in ("properti", "kapal"):
+        saklar.append(f"`jenis_obyek` = “{jenis}” — gunakan 'properti' atau 'kapal'; selain itu laporan "
+                      "memakai teks properti")
+    if jenis == "kapal" and "pojk" in _isi(data, "standar_laporan").lower():
+        saklar.append("`jenis_obyek` = kapal tidak bisa digabung dengan `standar_laporan` SPI + POJK — "
+                      "format POJK hanya untuk properti; isi `standar_laporan` = SPI")
     if "keuangan" in tujuan and _isi(data, "nilai_likuidasi"):
         saklar.append("Tujuan pelaporan keuangan (nilai wajar) tetapi nilai likuidasi terisi — kosongkan "
                       "`diskon_likuidasi`/`nilai_likuidasi` bila tidak diminta")

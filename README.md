@@ -272,7 +272,8 @@ Nilai yang ditulis beberapa baris di satu sel Excel (Alt+Enter):
 
 ### Template laporan lengkap POJK
 
-`pustaka/template/LP-POJK-Properti.docx` adalah satu file laporan penilaian
+Sekarang dipakai lewat template induk dengan `standar_laporan` = `SPI + POJK`; file
+`pustaka/template/LP-POJK-Properti.docx` disimpan sebagai arsip (Nonaktif). Isinya: satu file laporan penilaian
 properti untuk pasar modal (POJK 28/2021), dari sampul sampai lampiran:
 
 - surat dan ruang lingkup penugasan (14 butir)
@@ -369,16 +370,27 @@ sheet *Laporan* (rumah tinggal), *Laporan tanah* (tanah saja, pendekatan pasar,
 keterangan bebas), dan *Laporan hotel* (beberapa sertifikat, keterbatasan
 inspeksi, sarana pelengkap).
 
-### Template induk aset (SPI: jaminan utang dan lelang)
+### Template induk aset (properti & kapal; SPI dan SPI + POJK)
 
-`pustaka/template/LP-Induk-Aset.docx` menggabungkan template agunan dan lelang menjadi
-**satu file**. Perbedaannya diatur oleh satu isian profil:
+`pustaka/template/LP-Induk-Aset.docx` menggabungkan template agunan, lelang, kapal, dan POJK
+menjadi **satu file**. Model laporannya dipilih dengan dua isian profil:
+
+| `jenis_obyek` / `standar_laporan` | Hasilnya |
+|---|---|
+| `properti` (atau kosong) / `SPI` (atau kosong) | laporan properti SPI — diatur lagi oleh `tujuan_penugasan` di bawah |
+| `kapal` / `SPI` | sama persis dengan `LP-SPI-Kapal.docx` (lihat bagian kapal di bawah); `pemilik_nama` otomatis = `klien_nama` |
+| `properti` / `SPI + POJK` | sama persis dengan `LP-POJK-Properti.docx` (pasar modal); resume tanpa kolom likuidasi |
+
+Format POJK hanya untuk properti: pemeriksaan ② menandai kombinasi kapal + POJK. Pemisah
+section yang hanya ada di salah satu model ikut dibuang bila tata letaknya sama dengan section
+berikutnya, sehingga jumlah section dan penomoran halaman sama dengan template lama.
+
+Laporan properti SPI diatur oleh tujuan penugasan:
 
 | `tujuan_penugasan` | Hasilnya |
 |---|---|
 | `jaminan` atau kosong | sama persis dengan `LP-SPI-Agunan.docx`: "indikasi nilai likuidasi", Ruang Lingkup *Penugasan* |
 | `lelang` | sama persis dengan `LP-SPI-Lelang.docx`: "nilai likuidasi", baris EKS DEBITUR, paragraf asal-usul agunan, uraian BPB lengkap, `pemilik_nama` otomatis = `klien_nama` |
-
 | `pelaporan keuangan` | **nilai wajar**: setiap "nilai pasar" di laporan menjadi "nilai wajar" (*fair value*), dasar nilai memakai definisi PSAK 113 (dahulu PSAK 68); `hierarki_nilai_wajar` (mis. Level 2) opsional |
 | `transaksi` | teks jaminan tanpa nilai likuidasi (kosongkan `diskon_likuidasi`) |
 
@@ -404,18 +416,21 @@ keduanya; resume mendapat baris *Setara dalam US$*. Nilai Rupiah tetap dihitung 
 `np_*`. Pemeriksaan ② menandai bila `nilai_pasar_usd × kurs_usd` selisih lebih dari 1%
 dari nilai pasar Rupiah.
 
-Untuk kelima sheet contoh lama, teks hasil induk diuji sama persis dengan template
-agunan/lelang (`tests/test_template_induk.py`). Karena itu `LP-SPI-Agunan.docx` dan
-`LP-SPI-Lelang.docx` berstatus **Nonaktif** di katalog: tidak muncul di daftar pustaka
+Untuk semua sheet contoh lama (agunan, lelang, kapal, POJK), teks hasil induk diuji sama persis
+dengan template lamanya, termasuk jumlah section (`tests/test_template_induk.py`). Karena itu
+`LP-SPI-Agunan.docx`, `LP-SPI-Lelang.docx`, `LP-SPI-Kapal.docx`, dan `LP-POJK-Properti.docx`
+berstatus **Nonaktif** di katalog: tidak muncul di daftar pustaka
 maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsip dan
 pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
-pendapatan* (tiga pendekatan, DCF, rekonsiliasi), dan *Laporan mesin kendaraan*.
+pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan POJK*,
+*Laporan POJK bangunan*, *Laporan kapal*, dan *Laporan kapal tug boat*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)
 
-`pustaka/template/LP-SPI-Kapal.docx` adalah laporan penilaian **satu kapal** sebagai
+Sekarang dipakai lewat template induk dengan `jenis_obyek` = `kapal`; file
+`pustaka/template/LP-SPI-Kapal.docx` disimpan sebagai arsip (Nonaktif). Isinya: laporan penilaian **satu kapal** sebagai
 jaminan bank: nilai pasar dan indikasi nilai likuidasi dengan pendekatan pasar
 (data pembanding kapal). Susunannya: sampul "Laporan Penilaian Aset (Kapal …) Milik/Atas
 Nama …", surat, pernyataan penilai, asumsi dan kondisi pembatas, daftar isi, resume,
@@ -506,13 +521,14 @@ Halaman ini dipakai sebelum Mode placeholder.
 
 1. **Pilih template** dari pustaka, atau upload template sendiri.
    Bila template punya bagian yang diatur profil, muncul **Profil laporan**:
-   tujuan penugasan (jaminan, lelang, pelaporan keuangan, transaksi), mata uang
+   jenis obyek (properti atau kapal), standar laporan (SPI atau SPI + POJK; kapal selalu
+   SPI, dan untuk kapal pilihan bangunan/sarana/mesin/kendaraan disembunyikan), tujuan penugasan (jaminan, lelang, pelaporan keuangan, transaksi), mata uang
    (Rupiah atau US$ + padanan Rupiah), dengan/tanpa nilai likuidasi (bawaannya ikut
    tujuan), pendekatan penilaian (termasuk pendapatan), jumlah bangunan, jumlah sarana
    pelengkap, serta ada/tidaknya mesin dan kendaraan. Bagian yang tidak dipilih
    langsung dibuang, jadi formulir hanya memuat data untuk bagian yang aktif
    (mis. tujuan jaminan: `debitur_nama` dan `kreditur_asal` tidak muncul).
-   Tujuan dan pendekatan ikut tertulis terisi di formulir. Syarat lain (luas
+   Jenis obyek, standar, tujuan, dan pendekatan ikut tertulis terisi di formulir. Syarat lain (luas
    tanah, sertifikat, data opsional) tetap bersyarat seperti biasa.
 2. **Unduh formulir kosong.** Aplikasi membaca template, lalu membuat
    lembar kerja yang hanya berisi data yang dibutuhkan template itu:

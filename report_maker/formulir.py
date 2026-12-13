@@ -106,6 +106,8 @@ KONDISI = ["Sangat baik", "Baik", "Cukup", "Sedang", "Buruk", "Sangat buruk"]
 TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang",
           "Pelaporan keuangan (nilai wajar)": "pelaporan keuangan", "Transaksi / umum": "transaksi"}
 TUJUAN_LIKUIDASI = {"jaminan", "lelang"}      # tujuan yang lazim memakai nilai likuidasi
+JENIS_OBYEK = {"Properti (tanah & bangunan)": "properti", "Kapal": "kapal"}
+STANDAR = {"SPI": "SPI", "SPI + POJK (pasar modal)": "SPI + POJK"}
 
 PILIHAN = {
     "pendekatan_penilaian": [
@@ -121,6 +123,8 @@ PILIHAN = {
                           "arus kas terdiskonto (discounted cash flow/DCF)"],
     "pemilik_hubungan": ["yang dikuasai oleh", "milik"],
     "tujuan_penugasan": list(TUJUAN.values()),
+    "jenis_obyek": list(JENIS_OBYEK.values()),
+    "standar_laporan": list(STANDAR.values()),
 }
 
 
@@ -141,12 +145,14 @@ class Profil:
     sarana: int = 0
     peralatan: bool = False
     kendaraan: bool = False
+    jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / kapal)
+    standar: str = "SPI"              # nilai standar_laporan (SPI / SPI + POJK)
 
 
 def kunci_profil(syarat: set[str]) -> set[str]:
     """Kunci profil yang benar-benar mengatur bagian di template (dari syarat {{#jika …}})."""
     ada = {k for s in syarat for k in kunci_syarat(s)}
-    calon = {"tujuan_penugasan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
+    calon = {"tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
              "rincian_peralatan", "rincian_kendaraan"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
     return ada & calon
 
@@ -155,10 +161,11 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
     """
     (data untuk mengevaluasi template, kunci yang dievaluasi, isian awal formulir).
     Data evaluasi memakai nilai tiruan ("ya") untuk bagian yang aktif; hanya tujuan dan pendekatan
-    yang merupakan isian sungguhan.
+    yang merupakan isian sungguhan (tujuan, jenis obyek, standar, pendekatan).
     """
     ya = lambda b: "ya" if b else ""          # noqa: E731
-    data = {"tujuan_penugasan": profil.tujuan, "pendekatan_penilaian": profil.pendekatan,
+    data = {"tujuan_penugasan": profil.tujuan, "jenis_obyek": profil.jenis_obyek, "standar_laporan": profil.standar,
+            "pendekatan_penilaian": profil.pendekatan,
             "nilai_likuidasi": ya(profil.likuidasi), "nilai_pasar_usd": ya(profil.usd),
             "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan),
             "rincian_kendaraan": ya(profil.kendaraan)}
@@ -168,7 +175,8 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
     hanya = kunci_profil(syarat)
     if not profil.pendekatan:
         hanya.discard("pendekatan_penilaian")
-    isian = {k: data[k] for k in ("tujuan_penugasan", "pendekatan_penilaian") if k in hanya and data[k]}
+    isian = {k: data[k] for k in ("tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian")
+             if k in hanya and data[k]}
     return {k: v for k, v in data.items() if k in hanya}, hanya, isian
 
 

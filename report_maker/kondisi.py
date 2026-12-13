@@ -23,8 +23,11 @@ Bentuk syarat:
 
 Kunci yang tidak ada di data dianggap kosong.
 """
+import copy
 import re
 from dataclasses import dataclass, field
+
+from lxml import etree
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _W_T = f"{{{_W_NS}}}t"
@@ -32,6 +35,7 @@ _W_P = f"{{{_W_NS}}}p"
 _W_PPR = f"{{{_W_NS}}}pPr"
 _W_SECTPR = f"{{{_W_NS}}}sectPr"
 _W_TC = f"{{{_W_NS}}}tc"
+_R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 _BUKA = r"\{\{\s*#(jika_tidak|jika)\s+([^{}]+?)\s*\}\}"
 _LAIN = r"\{\{\s*#lain\s*\}\}"
@@ -167,9 +171,40 @@ def _teks_p(p) -> str:
     return "".join(t.text or "" for t in p.iter(_W_T))
 
 
+def _sect_sama(a, b) -> bool:
+    """Dua sectPr sama tata letaknya (id relasi header/footer dan rsid diabaikan)."""
+    def kunci(s):
+        e = copy.deepcopy(s)
+        for x in e.iter():
+            for nama in list(x.attrib):
+                if "rsid" in nama or nama.startswith(_R_NS):
+                    del x.attrib[nama]
+        return etree.tostring(e)
+    return kunci(a) == kunci(b)
+
+
+def _sect_berikut(p):
+    el = p.getnext()
+    while el is not None:
+        if el.tag == _W_SECTPR:
+            return el
+        if el.tag == _W_P and (s := el.find(f"{_W_PPR}/{_W_SECTPR}")) is not None:
+            return s
+        el = el.getnext()
+    return None
+
+
 def _hapus(el) -> None:
-    """Buang elemen; paragraf berisi pemisah section hanya dikosongkan."""
-    if el.tag == _W_P and el.find(f"{_W_PPR}/{_W_SECTPR}") is not None:
+    """
+    Buang elemen. Paragraf berisi pemisah section hanya dikosongkan — kecuali tata letak section-nya
+    sama persis dengan section berikutnya: pemisah itu dibuang sehingga isinya menyatu ke section
+    berikutnya (dipakai template induk, mis. section yang hanya ada pada salah satu model laporan).
+    """
+    if el.tag == _W_P and (sect := el.find(f"{_W_PPR}/{_W_SECTPR}")) is not None:
+        berikut = _sect_berikut(el)
+        if berikut is not None and _sect_sama(sect, berikut) and el.getparent() is not None:
+            el.getparent().remove(el)
+            return
         for anak in list(el):
             if anak.tag != _W_PPR:
                 el.remove(anak)

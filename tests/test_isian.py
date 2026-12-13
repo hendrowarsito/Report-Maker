@@ -140,12 +140,13 @@ def test_contoh_lembar_kerja_angkanya_konsisten():
                 continue
             data = {format_nilai(k): format_nilai(v, format_nilai(k))
                     for k, v in ws.iter_rows(min_row=2, max_col=2, values_only=True) if k}
-            kapal = "Kapal" in f.name           # satu kapal: tanpa rincian komponen
-            butuh = SPI if spi else {"nilai_pasar", "nilai_pasar_ribuan", "rincian_nilai", "jumlah_sertifikat"}
+            kapal = "Kapal" in f.name or data.get("jenis_obyek") == "kapal"   # satu kapal: tanpa rincian komponen
+            pojk = not spi or "pojk" in data.get("standar_laporan", "").lower()
+            butuh = {"nilai_pasar", "nilai_pasar_ribuan", "rincian_nilai", "jumlah_sertifikat"} if pojk else SPI
             if kapal:
                 butuh = {"nilai_pasar", "nilai_likuidasi", "nilai_likuidasi_usd", "nilai_pasar_ribuan",
                          "nilai_likuidasi_ribuan", "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume"}
-            lengkap = {**data, **_nilai(lengkapi_otomatis(data, butuh, spi and not kapal))}
+            lengkap = {**data, **_nilai(lengkapi_otomatis(data, butuh, not pojk and not kapal))}
             assert kapal or lengkap.get("rincian_nilai"), (f.name, ws.title)
             assert lengkap.get("nilai_pasar_ribuan"), (f.name, ws.title)
             judul = _judul(periksa_isian(lengkap, data))

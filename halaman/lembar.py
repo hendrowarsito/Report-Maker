@@ -21,10 +21,12 @@ from report_maker.ai import get_client
 from report_maker.docx_engine import konteks_placeholder
 from report_maker.formulir import (
     DROPDOWN,
+    JENIS_OBYEK,
     MAKS_BANGUNAN,
     MAKS_SARANA,
     OTOMATIS,
     PILIHAN,
+    STANDAR,
     TUJUAN,
     TUJUAN_LIKUIDASI,
     URUTAN_STATUS,
@@ -89,8 +91,17 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
     if not ada:
         return None, {}
     st.markdown("**Profil laporan** — formulir hanya memuat data untuk bagian yang dipilih di sini.")
-    c1, c2, c3 = st.columns(3)
     pf = Profil()
+    if {"jenis_obyek", "standar_laporan"} & ada:
+        e1, e2, _ = st.columns(3)
+        if "jenis_obyek" in ada:
+            pf.jenis_obyek = JENIS_OBYEK[e1.selectbox("Jenis obyek", list(JENIS_OBYEK), key="profil_jenis")]
+        if "standar_laporan" in ada:
+            if pf.jenis_obyek == "kapal":
+                e2.caption("Standar laporan: SPI (format POJK hanya untuk properti).")
+            else:
+                pf.standar = STANDAR[e2.selectbox("Standar laporan", list(STANDAR), key="profil_standar")]
+    c1, c2, c3 = st.columns(3)
     if "tujuan_penugasan" in ada:
         label = c1.selectbox("Tujuan penugasan", list(TUJUAN), key="profil_tujuan")
         pf.tujuan = TUJUAN[label]
@@ -105,6 +116,9 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         lain = "(diisi sendiri di lembar kerja)"
         pilih = st.selectbox("Pendekatan penilaian", [*PILIHAN["pendekatan_penilaian"], lain], key="profil_pdk")
         pf.pendekatan = "" if pilih == lain else pilih
+    if pf.jenis_obyek == "kapal":       # bangunan, sarana, mesin & kendaraan hanya untuk properti
+        pf.bangunan = 0
+        return pf, data_profil(pf, keb.syarat)[2]
     n_bgn = sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0)
     n_srn = sum(1 for k in ada if k.startswith("sarana"))
     d1, d2, d3 = st.columns(3)
