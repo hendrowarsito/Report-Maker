@@ -103,14 +103,22 @@ KETERANGAN_RUPIAH_DARI_USD = {
 }
 
 KONDISI = ["Sangat baik", "Baik", "Cukup", "Sedang", "Buruk", "Sangat buruk"]
-TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang"}
+TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang",
+          "Pelaporan keuangan (nilai wajar)": "pelaporan keuangan", "Transaksi / umum": "transaksi"}
+TUJUAN_LIKUIDASI = {"jaminan", "lelang"}      # tujuan yang lazim memakai nilai likuidasi
 
 PILIHAN = {
     "pendekatan_penilaian": [
         "pendekatan biaya (cost approach) yang di dalamnya termasuk pendekatan pasar (market approach)",
         "pendekatan pasar (market approach)",
         "pendekatan biaya (cost approach)",
+        "pendekatan pasar (market approach) dan pendekatan pendapatan (income approach)",
+        "pendekatan pendapatan (income approach)",
+        "pendekatan biaya (cost approach) yang di dalamnya termasuk pendekatan pasar (market approach), serta "
+        "pendekatan pendapatan (income approach)",
     ],
+    "metode_pendapatan": ["kapitalisasi langsung (direct capitalization)",
+                          "arus kas terdiskonto (discounted cash flow/DCF)"],
     "pemilik_hubungan": ["yang dikuasai oleh", "milik"],
     "tujuan_penugasan": list(TUJUAN.values()),
 }
@@ -132,13 +140,14 @@ class Profil:
     bangunan: int = 1
     sarana: int = 0
     peralatan: bool = False
+    kendaraan: bool = False
 
 
 def kunci_profil(syarat: set[str]) -> set[str]:
     """Kunci profil yang benar-benar mengatur bagian di template (dari syarat {{#jika …}})."""
     ada = {k for s in syarat for k in kunci_syarat(s)}
     calon = {"tujuan_penugasan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
-             "rincian_peralatan"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
+             "rincian_peralatan", "rincian_kendaraan"} | {f"bangunan{i}_nama" for i in range(1, 10)} | {f"sarana{i}_nama" for i in range(1, 10)}
     return ada & calon
 
 
@@ -151,7 +160,8 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
     ya = lambda b: "ya" if b else ""          # noqa: E731
     data = {"tujuan_penugasan": profil.tujuan, "pendekatan_penilaian": profil.pendekatan,
             "nilai_likuidasi": ya(profil.likuidasi), "nilai_pasar_usd": ya(profil.usd),
-            "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan)}
+            "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan),
+            "rincian_kendaraan": ya(profil.kendaraan)}
     for i in range(1, 10):
         data[f"bangunan{i}_nama"] = ya(i <= profil.bangunan)
         data[f"sarana{i}_nama"] = ya(i <= profil.sarana)
@@ -266,6 +276,8 @@ def susun_formulir(
             if k == "bangunan" and not ({"luas_bangunan", "bangunan1_nama"} & dasar):
                 continue
             if k == "peralatan" and not ({"rincian_peralatan"} & dasar):
+                continue
+            if k == "kendaraan" and not ({"rincian_kendaraan"} & dasar):
                 continue
             komponen.append(f"np_{k}")
             if likuidasi:

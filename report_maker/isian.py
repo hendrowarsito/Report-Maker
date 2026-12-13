@@ -28,6 +28,7 @@ KOMPONEN = [
     ("bangunan", "Bangunan", "luas_bangunan"),
     ("sarana", "Sarana Pelengkap Lainnya", None),
     ("peralatan", "Mesin dan Peralatan", None),
+    ("kendaraan", "Kendaraan", None),
 ]
 
 
@@ -144,11 +145,13 @@ def lengkapi_otomatis(
             v = _angka(d, k)
             return format_ribuan(round(v / 1000)) if v is not None else "-"
         baris = []
+        ada_nl = any(_angka(d, f"nl_{k}") is not None for k, _, _ in komp)   # tanpa likuidasi: tanpa kolom "-"
         for i, (k, label, luas) in enumerate(komp, 1):
             if format_spi:
                 teks = label + (f" ({_isi(d, luas)} m²)" if luas and _isi(d, luas) else "")
                 no = f"{i}." if len(komp) > 1 else "-"
-                baris.append("\t".join([no, teks, ribu(f"np_{k}"), ribu(f"nl_{k}")]))
+                kolom = [no, teks, ribu(f"np_{k}")] + ([ribu(f"nl_{k}")] if ada_nl else [])
+                baris.append("\t".join(kolom))
             else:
                 baris.append("\t".join([label, ribu(f"np_{k}")]))
         set_("rincian_nilai", "\n".join(baris), "disusun dari np_/nl_ per komponen")
@@ -274,6 +277,16 @@ def periksa_isian(
     hub = _isi(data, "pemilik_hubungan").lower()
     if hub and "kuasa" not in hub and "milik" not in hub:
         saklar.append(f"`pemilik_hubungan` = “{hub}” — gunakan 'yang dikuasai oleh' atau 'milik'")
+    tujuan = _isi(data, "tujuan_penugasan").lower()
+    if tujuan and not any(t in tujuan for t in ("jaminan", "lelang", "keuangan", "transaksi")):
+        saklar.append(f"`tujuan_penugasan` = “{tujuan}” — gunakan 'jaminan', 'lelang', 'pelaporan keuangan', "
+                      "atau 'transaksi'; selain itu laporan memakai teks jaminan")
+    if "keuangan" in tujuan and _isi(data, "nilai_likuidasi"):
+        saklar.append("Tujuan pelaporan keuangan (nilai wajar) tetapi nilai likuidasi terisi — kosongkan "
+                      "`diskon_likuidasi`/`nilai_likuidasi` bila tidak diminta")
+    if "pendapatan" in pdk and not (_isi(data, "tingkat_kapitalisasi") or _isi(data, "tingkat_diskonto")):
+        saklar.append("Pendekatan pendapatan dipakai tetapi `tingkat_kapitalisasi` (atau `tingkat_diskonto` untuk "
+                      "DCF) kosong")
     if "luas_bangunan" in syarat and _isi(data, "bangunan1_nama") and not _isi(data, "luas_bangunan"):
         saklar.append("`bangunan1_nama` terisi tetapi `luas_bangunan` kosong — uji HBU memakai kondisi "
                       "tanah kosong (as is)")

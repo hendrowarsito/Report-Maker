@@ -379,6 +379,24 @@ inspeksi, sarana pelengkap).
 | `jaminan` atau kosong | sama persis dengan `LP-SPI-Agunan.docx`: "indikasi nilai likuidasi", Ruang Lingkup *Penugasan* |
 | `lelang` | sama persis dengan `LP-SPI-Lelang.docx`: "nilai likuidasi", baris EKS DEBITUR, paragraf asal-usul agunan, uraian BPB lengkap, `pemilik_nama` otomatis = `klien_nama` |
 
+| `pelaporan keuangan` | **nilai wajar**: setiap "nilai pasar" di laporan menjadi "nilai wajar" (*fair value*), dasar nilai memakai definisi PSAK 113 (dahulu PSAK 68); `hierarki_nilai_wajar` (mis. Level 2) opsional |
+| `transaksi` | teks jaminan tanpa nilai likuidasi (kosongkan `diskon_likuidasi`) |
+
+Blok tambahan (tahap 2, **draf dari KEPI & SPI dan PSAK 113, perlu QC** sebelum dipakai untuk
+laporan final):
+
+| Data di lembar kerja | Akibatnya |
+|---|---|
+| `pendekatan_penilaian` memuat "pendapatan" | uraian Pendekatan Pendapatan (*Income Approach*) di surat, bab B, dan bab C; di bab D bagian PENILAIAN DENGAN PENDEKATAN PENDAPATAN (pendapatan kotor, kekosongan, biaya operasional, NOI, formula) |
+| `metode_pendapatan` memuat "DCF"/"terdiskonto" | arus kas terdiskonto: `periode_proyeksi`, `tingkat_diskonto`, `tingkat_kapitalisasi_terminal`; selain itu kapitalisasi langsung dengan `tingkat_kapitalisasi` |
+| `rekonsiliasi_bobot` (satu pendekatan per baris) | bagian REKONSILIASI NILAI + `alasan_rekonsiliasi` |
+| `rincian_peralatan` | bab D: PENILAIAN MESIN DAN PERALATAN (pendekatan biaya, `umur_ekonomis_mesin`); bab E seperti sebelumnya |
+| `rincian_kendaraan` (satu kendaraan per baris) + `np_kendaraan` | bab D: PENILAIAN KENDARAAN (pendekatan pasar); bab E: KENDARAAN; baris Kendaraan di resume |
+
+Tanpa nilai likuidasi, resume tidak lagi menampilkan kolom likuidasi berisi "-". Pemeriksaan ②
+mengingatkan bila `tujuan_penugasan` tidak dikenal, bila pelaporan keuangan masih memuat nilai
+likuidasi, atau bila pendekatan pendapatan dipakai tanpa tingkat kapitalisasi/diskonto.
+
 Opsi mata uang dari template kapal ikut dibawa: isi `nilai_pasar_usd` (+ `kurs_usd`) untuk
 laporan dalam **US$ dengan padanan Rupiah**. Kotak kesimpulan menjadi US$ + terbilang,
 lalu "setara dengan Rp …"; opini nilai di ringkasan dan paragraf penilaian bab D menyebut
@@ -392,7 +410,8 @@ agunan/lelang (`tests/test_template_induk.py`). Karena itu `LP-SPI-Agunan.docx` 
 maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsip dan
 pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
-*Laporan lelang*, *Laporan lelang tanah*, dan *Laporan US$*.
+*Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
+pendapatan* (tiga pendekatan, DCF, rekonsiliasi), dan *Laporan mesin kendaraan*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)
 
@@ -487,9 +506,10 @@ Halaman ini dipakai sebelum Mode placeholder.
 
 1. **Pilih template** dari pustaka, atau upload template sendiri.
    Bila template punya bagian yang diatur profil, muncul **Profil laporan**:
-   tujuan penugasan (jaminan/lelang), mata uang (Rupiah atau US$ + padanan
-   Rupiah), dengan/tanpa nilai likuidasi, pendekatan penilaian, jumlah bangunan,
-   jumlah sarana pelengkap, dan ada/tidaknya mesin. Bagian yang tidak dipilih
+   tujuan penugasan (jaminan, lelang, pelaporan keuangan, transaksi), mata uang
+   (Rupiah atau US$ + padanan Rupiah), dengan/tanpa nilai likuidasi (bawaannya ikut
+   tujuan), pendekatan penilaian (termasuk pendapatan), jumlah bangunan, jumlah sarana
+   pelengkap, serta ada/tidaknya mesin dan kendaraan. Bagian yang tidak dipilih
    langsung dibuang, jadi formulir hanya memuat data untuk bagian yang aktif
    (mis. tujuan jaminan: `debitur_nama` dan `kreditur_asal` tidak muncul).
    Tujuan dan pendekatan ikut tertulis terisi di formulir. Syarat lain (luas

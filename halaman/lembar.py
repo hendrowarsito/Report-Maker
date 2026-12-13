@@ -26,6 +26,7 @@ from report_maker.formulir import (
     OTOMATIS,
     PILIHAN,
     TUJUAN,
+    TUJUAN_LIKUIDASI,
     URUTAN_STATUS,
     WAJIB,
     IsianTerisi,
@@ -91,13 +92,15 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
     c1, c2, c3 = st.columns(3)
     pf = Profil()
     if "tujuan_penugasan" in ada:
-        label = c1.radio("Tujuan penugasan", list(TUJUAN), key="profil_tujuan", horizontal=True)
+        label = c1.selectbox("Tujuan penugasan", list(TUJUAN), key="profil_tujuan")
         pf.tujuan = TUJUAN[label]
     if "nilai_pasar_usd" in ada:
         pf.usd = c2.radio("Mata uang laporan", ["Rupiah", "US$ + padanan Rupiah"], key="profil_mu",
                           horizontal=True) != "Rupiah"
     if "nilai_likuidasi" in ada:
-        pf.likuidasi = c3.toggle("Dengan nilai likuidasi", value=True, key="profil_likuidasi")
+        # bawaan ikut tujuan: jaminan/lelang dengan likuidasi, pelaporan keuangan/transaksi tanpa
+        pf.likuidasi = c3.toggle("Dengan nilai likuidasi", value=pf.tujuan in TUJUAN_LIKUIDASI,
+                                 key=f"profil_likuidasi_{pf.tujuan}")
     if "pendekatan_penilaian" in ada:
         lain = "(diisi sendiri di lembar kerja)"
         pilih = st.selectbox("Pendekatan penilaian", [*PILIHAN["pendekatan_penilaian"], lain], key="profil_pdk")
@@ -113,6 +116,8 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
                                         key="profil_sarana"))
     if "rincian_peralatan" in ada:
         pf.peralatan = d3.toggle("Ada mesin/peralatan", value=False, key="profil_peralatan")
+    if "rincian_kendaraan" in ada:
+        pf.kendaraan = d3.toggle("Ada kendaraan", value=False, key="profil_kendaraan")
     return pf, data_profil(pf, keb.syarat)[2]
 
 

@@ -158,3 +158,75 @@ def test_profil_menyaring_formulir():
     assert lelang["kurs_usd"].status == "Wajib" and jaminan["kurs_usd"].status != "Wajib"
     assert not any(k.startswith(("bangunan", "sarana")) for k in lelang)
     assert "np_bangunan" not in lelang and "np_sarana" not in lelang and "np_tanah" in lelang
+
+
+# ----------------------------------------------------------------------------- Tahap 2
+CONTOH = "Contoh lembar kerja LP-Induk-Aset.xlsx"
+
+
+def test_nilai_wajar_untuk_pelaporan_keuangan():
+    baris, sisa = _isi(INDUK.read_bytes(), _sheet(CONTOH, "Laporan nilai wajar"))
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "Opini Nilai (Nilai Wajar)" in teks and "PSAK) 113" in teks
+    assert "dikategorikan dalam Level 2 hierarki nilai wajar" in teks
+    assert "atas nilai wajar (fair value) dari properti" in teks
+    assert "likuidasi" not in teks.lower()
+    # "nilai pasar" hanya tersisa di kalimat definisi yang memang menyebutnya
+    sisa_np = [b for b in baris if "nilai pasar" in b.lower()]
+    assert sisa_np and all("Dasar Nilai Selain Nilai Pasar" in b or "konsisten dengan nilai pasar" in b
+                           for b in sisa_np), sisa_np
+
+
+def test_pendapatan_dcf_dan_rekonsiliasi():
+    baris, sisa = _isi(INDUK.read_bytes(), _sheet(CONTOH, "Laporan pendapatan"))
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "PENILAIAN DENGAN PENDEKATAN PENDAPATAN" in teks and "Pendekatan Pendapatan (Income Approach)" in teks
+    assert "metode arus kas terdiskonto (discounted cash flow)" in teks
+    assert "selama 10 (sepuluh) tahun dan didiskontokan ke tanggal penilaian dengan tingkat diskonto sebesar 11,5%" in teks
+    assert "tingkat kapitalisasi akhir (terminal capitalization rate) sebesar 9%" in teks
+    assert "Tingkat Kapitalisasi\n" not in teks + "\n"
+    assert "REKONSILIASI NILAI" in teks and "Pendekatan biaya: 60%" in teks and "Pendekatan pendapatan: 40%" in teks
+
+
+def test_pendapatan_saja_kapitalisasi_langsung_dengan_likuidasi():
+    data = {**_sheet(CONTOH, "Laporan"), "pendekatan_penilaian": "pendekatan pendapatan (income approach)",
+            "metode_pendapatan": "kapitalisasi langsung", "tingkat_kapitalisasi": "8,5%"}
+    baris, sisa = _isi(INDUK.read_bytes(), data)
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "metode kapitalisasi langsung (direct capitalization)" in teks
+    assert "Tingkat kapitalisasi yang digunakan dalam penilaian ini adalah sebesar 8,5%." in teks
+    assert "Nilai Pasar = Pendapatan Operasional Bersih ÷ Tingkat Kapitalisasi" in teks
+    assert "Mengumpulkan Data Penawaran/Transaksi Properti Pembanding" not in teks    # tanpa pendekatan pasar
+    assert "Pendekatan yang digunakan dalam penilaian ini adalah pendekatan pasar" not in teks
+    assert teks.count("Indikasi Nilai Likuidasi\n") >= 1                              # butir likuidasi tetap ada
+    assert "REKONSILIASI" not in teks
+
+
+def test_mesin_dan_kendaraan_tanpa_likuidasi():
+    baris, sisa = _isi(INDUK.read_bytes(), _sheet(CONTOH, "Laporan mesin kendaraan"))
+    teks = "\n".join(baris)
+    assert not sisa
+    assert "PENILAIAN MESIN DAN PERALATAN" in teks and "umur ekonomis (15 tahun)" in teks
+    assert "PENILAIAN KENDARAAN" in teks and "Mobil boks Contoh 1.5, tahun 2022, B 9002 CTH" in teks
+    assert "4.\tMesin dan Peralatan\t1.850.000" in teks and "5.\tKendaraan\t640.000" in teks
+    assert "\t-\n" not in teks + "\n" and "likuidasi" not in teks.lower()
+
+
+def test_periksa_tujuan_dan_pendapatan():
+    judul = {h.judul: h for h in periksa_isian(
+        {"tujuan_penugasan": "asuransi", "pendekatan_penilaian": "pendekatan pendapatan"}, {})}
+    isi = " ".join(" ".join(h.rincian) for h in judul.values())
+    assert "`tujuan_penugasan` = “asuransi”" in isi and "`tingkat_kapitalisasi`" in isi
+
+
+def test_profil_kendaraan_dan_pendapatan_di_formulir():
+    tanpa = _formulir(Profil(tujuan="transaksi", likuidasi=False))
+    assert "rincian_kendaraan" not in tanpa and "np_kendaraan" not in tanpa and "diskon_likuidasi" not in tanpa
+    dengan = _formulir(Profil(tujuan="pelaporan keuangan", likuidasi=False, kendaraan=True, peralatan=True,
+                              pendekatan="pendekatan pasar (market approach) dan pendekatan pendapatan (income approach)"))
+    assert {"rincian_kendaraan", "np_kendaraan", "rincian_peralatan", "np_peralatan"} <= set(dengan)
+    assert {"metode_pendapatan", "tingkat_kapitalisasi", "tingkat_diskonto", "hierarki_nilai_wajar"} <= set(dengan)
+    assert dengan["tujuan_penugasan"].nilai == "pelaporan keuangan"
