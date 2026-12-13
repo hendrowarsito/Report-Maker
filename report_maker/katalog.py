@@ -226,13 +226,13 @@ def pilih_template(katalog: Katalog, profil: dict[str, object]) -> list[Pilihan]
     urutan_bagian = [b for b, _ in katalog.bagian]
     wajib = dict(katalog.bagian)
     for t in katalog.template:                      # bagian di katalog tapi tidak di daftar
-        if t.bagian not in wajib:
+        if t.bagian not in wajib and t.status.lower() != "nonaktif":
             urutan_bagian.append(t.bagian)
             wajib[t.bagian] = False
 
     hasil = []
     for bagian in urutan_bagian:
-        semua = [t for t in katalog.template if t.bagian == bagian]
+        semua = [t for t in katalog.template if t.bagian == bagian and t.status.lower() != "nonaktif"]
         cocok_semua = [(t, cocok(t, profil)[1]) for t in semua if cocok(t, profil)[0]]
         aktif = sorted(
             [(t, a) for t, a in cocok_semua if t.status.lower() == "aktif"],
@@ -283,7 +283,8 @@ def daftar_template_pustaka(folder: Path, katalog: Katalog | None = None) -> lis
     """
     Template .docx di folder pustaka, berlabel bagian laporan dari katalog, beserta
     contoh lembar kerjanya: "Contoh lembar kerja X.xlsx" dipasangkan ke template
-    yang namanya diawali X (awalan terpanjang menang).
+    yang namanya diawali X (awalan terpanjang menang). Template berstatus
+    'Nonaktif' di katalog tidak ditampilkan.
     """
     if not folder.is_dir():
         return []
@@ -296,6 +297,9 @@ def daftar_template_pustaka(folder: Path, katalog: Katalog | None = None) -> lis
     for f in sorted(folder.glob("*.docx")):
         if f.name.startswith("~$"):                 # file kunci Word
             continue
+        semua = [t for t in (katalog.template if katalog else []) if nama_file_cocok(t.nama_file, [f.name])]
+        if semua and all(t.status.lower() == "nonaktif" for t in semua):
+            continue                                # sudah diganti template lain; file disimpan untuk arsip/tes
         entri = next(
             (t for t in (katalog.template if katalog else [])
              if nama_file_cocok(t.nama_file, [f.name]) and t.status.lower() == "aktif"),

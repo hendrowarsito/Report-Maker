@@ -178,3 +178,26 @@ def test_daftar_template_pustaka_bawaan_punya_contoh():
     assert hasil and all(t.contoh is not None for t in hasil)
     assert all(" — " in t.label for t in hasil)
     assert daftar_template_pustaka(folder / "tidak-ada") == []
+
+
+def test_template_nonaktif_disembunyikan_dari_pustaka(tmp_path):
+    from report_maker.katalog import EntriTemplate, Katalog, daftar_template_pustaka
+
+    for nama in ["Lama.docx", "Induk.docx"]:
+        (tmp_path / nama).write_bytes(b"x")
+    katalog = Katalog(
+        [EntriTemplate("L", "Lama.docx", "Lama", 1, {}, "", "Nonaktif", ""),
+         EntriTemplate("I", "Induk.docx", "Induk", 1, {}, "", "Aktif", "")],
+        {}, [],
+    )
+    assert [t.nama for t in daftar_template_pustaka(tmp_path, katalog)] == ["Induk.docx"]
+
+
+def test_agunan_dan_lelang_lama_diganti_induk():
+    from report_maker.katalog import daftar_template_pustaka, muat_katalog
+
+    akar = Path(__file__).resolve().parents[1] / "pustaka"
+    katalog = muat_katalog((akar / "katalog_template.xlsx").read_bytes())
+    nama = {t.nama for t in daftar_template_pustaka(akar / "template", katalog)}
+    assert "LP-Induk-Aset.docx" in nama
+    assert not nama & {"LP-SPI-Agunan.docx", "LP-SPI-Lelang.docx"}

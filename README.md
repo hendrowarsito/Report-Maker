@@ -387,7 +387,10 @@ keduanya; resume mendapat baris *Setara dalam US$*. Nilai Rupiah tetap dihitung 
 dari nilai pasar Rupiah.
 
 Untuk kelima sheet contoh lama, teks hasil induk diuji sama persis dengan template
-agunan/lelang (`tests/test_template_induk.py`). Contoh fiktifnya ada di
+agunan/lelang (`tests/test_template_induk.py`). Karena itu `LP-SPI-Agunan.docx` dan
+`LP-SPI-Lelang.docx` berstatus **Nonaktif** di katalog: tidak muncul di daftar pustaka
+maupun pemilihan template per profil, tetapi filenya tetap disimpan sebagai arsip dan
+pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, dan *Laporan US$*.
 
