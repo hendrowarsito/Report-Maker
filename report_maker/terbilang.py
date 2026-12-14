@@ -348,6 +348,10 @@ def buat_turunan_gaya(
     return tambahan
 
 
+# Angka yang bukan jumlah uang: {{jumlah_obyek_kalimat}} diisi lengkapi_otomatis ("3 (tiga)"), bukan terbilang rupiah
+BUKAN_RUPIAH = {"jumlah_obyek"}
+
+
 def generate_auto_terbilang(
     data_dict: dict[str, str], placeholders: set[str]
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -372,7 +376,7 @@ def generate_auto_terbilang(
 
     for ph in sorted(placeholders):
         dasar, fungsi = pecah_turunan(ph)
-        if dasar is None:
+        if dasar is None or dasar in BUKAN_RUPIAH:
             continue
         sumber = kunci_sumber(dasar, data_dict)
         if sumber not in data_dict:

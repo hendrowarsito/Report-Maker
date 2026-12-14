@@ -441,6 +441,42 @@ def _ganti_awalan(el, awalan: str, i: int) -> None:
             t.text = pola.sub(f"{awalan}{i}_", t.text.replace("{{" + awalan + "_no}}", str(i)))
 
 
+_W_NUMID = f"{{{_W_NS}}}numId"
+_W_VAL = f"{{{_W_NS}}}val"
+# Blok yang tiap salinannya berdiri sendiri (bab/uraian per obyek): daftar bernomor di salinan ke-2 dst.
+# dimulai lagi dari 1. Blok lain (mis. bangunan) bisa merupakan butir dari satu daftar yang berlanjut.
+ULANG_NOMOR_BARU = {"obyek"}
+
+
+def _nomor_baru(doc, salinan: list, cache: dict) -> None:
+    """Ganti numId di salinan dengan w:num baru (abstractNum sama, startOverride 1) — penomoran mulai lagi."""
+    try:
+        numbering = doc.part.numbering_part.element
+    except (AttributeError, NotImplementedError, KeyError):
+        return
+    nums = {n.get(f"{{{_W_NS}}}numId"): n for n in numbering.findall(f"{{{_W_NS}}}num")}
+    for el in salinan:
+        for nid in el.iter(_W_NUMID):
+            lama = nid.get(_W_VAL)
+            if lama in ("0", None) or lama not in nums:
+                continue
+            if lama not in cache:
+                ada = [int(x) for x in nums] + [int(x) for x in cache.values()]
+                baru = str(max(ada) + 1)
+                num = copy.deepcopy(nums[lama])
+                num.set(f"{{{_W_NS}}}numId", baru)
+                for o in num.findall(f"{{{_W_NS}}}lvlOverride"):
+                    num.remove(o)
+                for lvl in range(9):
+                    o = etree.SubElement(num, f"{{{_W_NS}}}lvlOverride")
+                    o.set(f"{{{_W_NS}}}ilvl", str(lvl))
+                    so = etree.SubElement(o, f"{{{_W_NS}}}startOverride")
+                    so.set(_W_VAL, "1")
+                numbering.append(num)
+                cache[lama] = baru
+            nid.set(_W_VAL, cache[lama])
+
+
 def perluas_ulang(doc, data: dict | None, hanya: set[str] | None = None) -> list[str]:
     """
     Salin setiap blok {{#ulang awalan}} … {{/ulang}} (penanda berdiri sendiri di paragrafnya, di tingkat yang
@@ -470,10 +506,14 @@ def perluas_ulang(doc, data: dict | None, hanya: set[str] | None = None) -> list
                 n = 1 if data is None else jumlah_ulang(awalan, data)
                 isi = _antara(awal, tutup)
                 for i in range(1, n + 1):
+                    salinan = []
                     for el in isi:
                         salin = copy.deepcopy(el)
                         _ganti_awalan(salin, awalan, i)
                         tutup.addprevious(salin)
+                        salinan.append(salin)
+                    if i >= 2 and data is not None and awalan in ULANG_NOMOR_BARU:
+                        _nomor_baru(doc, salinan, {})
                 induk = tutup.getparent()
                 for el in [awal, *isi, tutup]:
                     induk.remove(el)

@@ -137,10 +137,14 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         sum(1 for k in ada if k.startswith("bangunan")) or (1 if "luas_bangunan" in ada else 0))
     n_srn = MAKS_ULANG_PROFIL if "jumlah_sarana" in ada else sum(1 for k in ada if k.startswith("sarana"))
     d1, d2, d3 = st.columns(3)
-    if "jumlah_obyek" in ada and "pojk" not in pf.standar.lower():
+    if "jumlah_obyek" in ada:
+        pojk = "pojk" in pf.standar.lower()
         pf.obyek = int(d1.number_input("Jumlah obyek", 1, MAKS_ULANG_PROFIL, value=1, key="profil_obyek",
                                        help="≥ 2: satu laporan untuk beberapa obyek (lokasi/sertifikat berbeda) — "
-                                            "tabel nilai per obyek, resume per obyek, dan bab E diulang per obyek."))
+                                            + ("bab I uraian umum, lalu satu bab per obyek (II, III, …) berisi "
+                                               "ringkasan, pendekatan, uraian penilaian, dan uraian obyek."
+                                               if pojk else "tabel nilai per obyek, resume per obyek, dan bab E "
+                                                            "diulang per obyek.")))
     per = " per obyek" if pf.obyek >= 2 else ""
     if n_bgn:
         maks = n_bgn if "jumlah_bangunan" in ada else (min(n_bgn, MAKS_BANGUNAN) if n_bgn > 1 else 1)

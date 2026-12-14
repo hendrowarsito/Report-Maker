@@ -21,7 +21,7 @@ from report_maker.checks import (
     deteksi_baris_awal,
 )
 from report_maker.isian import (
-    KOMPONEN,
+    kunci_tak_terpakai,
     lengkapi_otomatis,
     nilai_contoh,
     periksa_isian,
@@ -775,8 +775,8 @@ if bagian_muncul or bagian_tidak:
 
 dipakai = set(placeholders_per_file) | ph_efektif | {_GAYA.sub("", ph) for ph in ph_efektif} | {
     kunci_sumber(d, data_excel) for ph in ph_efektif if (d := pecah_turunan(ph)[0])
-} | {f"{a}_{k}" for a in ("np", "nl") for k, _, _ in KOMPONEN} | {"diskon_likuidasi"}
-tidak_dipakai = sorted(set(data_excel) - dipakai)
+}
+tidak_dipakai = kunci_tak_terpakai(data_excel, dipakai)
 if tidak_dipakai:
     st.caption(
         f"{len(tidak_dipakai)} key Excel tidak dipakai di template: "

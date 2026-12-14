@@ -28,6 +28,16 @@ def _sheet(nama: str) -> dict[str, str]:
 
 def _render(data: dict) -> tuple[list[str], list[str], dict, list]:
     """Alur halaman Buat laporan: kebutuhan template → isian otomatis → salinan blok ulang → frasa."""
+    out, sisa, d, keb = _isi(data)
+    baris = [p.text for p in Document(BytesIO(out)).paragraphs if p.text.strip()]
+    return baris, sisa, d, periksa_isian(d, data, "", keb.syarat)
+
+
+def _render_bytes(data: dict) -> bytes:
+    return _isi(data)[0]
+
+
+def _isi(data: dict):
     tpl = INDUK.read_bytes()
     frasa = muat_frasa((PUSTAKA / "frasa.xlsx").read_bytes())
     keb = kebutuhan_template({"induk": tpl}, frasa)
@@ -42,8 +52,7 @@ def _render(data: dict) -> tuple[list[str], list[str], dict, list]:
     d.update(buat_turunan_gaya(d, ph))
     d.update(isi_frasa(frasa, keb.frasa_dipakai, d).nilai)
     out, _, sisa = isi_dokumen(tpl, d, (), kondisi=True)
-    baris = [p.text for p in Document(BytesIO(out)).paragraphs if p.text.strip()]
-    return baris, sisa, d, periksa_isian(d, data, "", keb.syarat)
+    return out, sisa, d, keb
 
 
 def test_contoh_multi_obyek():
@@ -109,7 +118,7 @@ def test_isian_multi_obyek():
 def test_periksa_multi_obyek():
     data = {"multi_obyek": "ya", "jenis_obyek": "kapal", "obyek1_np_tanah": "1", "obyek2_nama": "gudang"}
     temuan = " ".join(str(h) for h in periksa_isian(data, data))
-    assert "baru tersedia untuk properti" in temuan and "Obyek 2 belum punya nilai" in temuan
+    assert "hanya untuk properti dan hotel" in temuan and "Obyek 2 belum punya nilai" in temuan
 
 
 def test_profil_dan_formulir_multi_obyek():
@@ -133,7 +142,7 @@ def test_profil_dan_formulir_multi_obyek():
     assert not {"rincian_nilai_obyek", "lokasi_multi", "multi_obyek"} & set(dua)
     satu = formulir(Profil())
     assert "alamat" in satu and not any(k.startswith("obyek1_") for k in satu)
-    # kapal / POJK: tetap satu obyek
     assert data_profil(Profil(obyek=2), keb.syarat)[2]["jumlah_obyek"] == "2"
+    # POJK: kini boleh multi obyek (satu bab per obyek)
     data, _, _ = data_profil(Profil(obyek=3, standar="SPI + POJK"), keb.syarat)
-    assert data.get("multi_obyek") == "" and data.get("jumlah_obyek") == "1"
+    assert data.get("multi_obyek") == "ya" and data.get("jumlah_obyek") == "3"

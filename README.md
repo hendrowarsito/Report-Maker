@@ -304,9 +304,30 @@ dan seterusnya. Bila ada dua obyek atau lebih (`multi_obyek` otomatis "ya"):
   HBU, bangunan, dan sarana obyek itu. Lampiran foto juga per obyek.
 
 Di **Siapkan lembar kerja**, pilih *Jumlah obyek* di profil; jumlah bangunan dan sarana yang dipilih berlaku per obyek.
-Formulir mengelompokkan isian per obyek (*Obyek 1*, *Obyek 2*, …). Multi obyek hanya untuk properti dengan standar
-SPI; kapal dan POJK tetap satu obyek (pemeriksaan ② mengingatkan, juga bila ada obyek tanpa `obyek<i>_np_*`).
-Contoh fiktif: sheet *Laporan multi obyek*.
+Formulir mengelompokkan isian per obyek (*Obyek 1*, *Obyek 2*, …). Multi obyek untuk properti dan hotel (SPI atau
+SPI + POJK); kapal dan mesin saja tetap satu obyek (pemeriksaan ② mengingatkan, juga bila ada obyek tanpa
+`obyek<i>_np_*`). Contoh fiktif: sheet *Laporan multi obyek*.
+
+#### POJK multi obyek (bab per obyek)
+
+Dengan `standar_laporan` = `SPI + POJK` dan dua obyek atau lebih, susunan laporan mengikuti laporan pasar modal
+untuk beberapa properti:
+
+- Sampul memuat lokasi semua obyek; surat memuat dokumen kepemilikan per obyek dan tabel nilai per obyek.
+- Daftar isi: *I. Uraian Umum*, lalu satu baris per obyek (*II. Penilaian Hotel*, *III. …*) dengan A–D.
+- **Bab I. URAIAN UMUM** (bagian umum bab B lama): daftar obyek bernomor (`daftar_obyek`), mata uang, tujuan,
+  asumsi, definisi nilai, tanggal, pemberi tugas, data, pendekatan, dan tinjauan ekonomi.
+- **Satu bab per obyek** (`obyek<i>_bab` = II, III, …; mulai halaman baru): judul *PENILAIAN … DI* + alamat obyek,
+  lalu *A. Ringkasan Eksekutif*, *B. Pendekatan dan Prosedur Penilaian*, *C. Uraian Penilaian* (termasuk DCF hotel,
+  WACC, rekonsiliasi, dan kesimpulan nilai obyek itu), *D. Uraian Obyek Penilaian*. Nomor daftar mulai ulang di tiap bab.
+- Per obyek isi `obyek<i>_nama`, `obyek<i>_uraian`, `obyek<i>_hbu_ringkas`, alamat & data tanah, data hotel
+  (`obyek<i>_jumlah_kamar`, `obyek<i>_arr_tahun1`, …), `obyek<i>_indikasi_*`, dan `obyek<i>_np_*`.
+- Isian umum (`pendekatan_penilaian`, `metode_pendapatan`, CAPM/WACC, asumsi proyeksi hotel, `bobot_pendapatan`,
+  `alasan_rekonsiliasi`, …) berlaku untuk semua obyek; isi `obyek<i>_…` untuk membedakan, mis.
+  `obyek3_pendekatan_penilaian` = `pendekatan pasar` untuk tanah kosong. WACC dan rekonsiliasi dihitung per obyek.
+
+Batasan: footer bab obyek hanya memuat nomor halaman (tanpa huruf bab), dan nomor halaman berlanjut di antara bab
+obyek. Teks masih **draf, perlu QC**. Contoh fiktif: sheet *Laporan hotel POJK multi* (2 hotel + 1 tanah kosong).
 
 ### Laporan mesin saja
 
@@ -353,7 +374,7 @@ biaya. Hasilnya:
   `fasilitas_hotel`, `tahun_operasi_hotel`), FF&E, dan peralatan kantor.
 
 Teks hotel masih **draf, perlu QC**. Contoh fiktif: sheet *Laporan hotel* (SPI, jaminan) dan *Laporan hotel POJK*.
-Laporan POJK multi hotel dengan bab per obyek menyusul (Tahap H2).
+Untuk beberapa hotel dalam satu laporan POJK, lihat *POJK multi obyek (bab per obyek)*.
 
 ### Daftar dan baris baru dalam satu sel
 
@@ -526,7 +547,7 @@ pembanding tes. Contoh fiktifnya ada di
 `Contoh lembar kerja LP-Induk-Aset.xlsx`, dengan sheet *Laporan*, *Laporan gudang*,
 *Laporan lelang*, *Laporan lelang tanah*, *Laporan US$*, *Laporan nilai wajar*, *Laporan
 pendapatan* (tiga pendekatan, DCF, rekonsiliasi), *Laporan mesin kendaraan*, *Laporan mesin saja*, *Laporan sewa*, *Laporan tanaman*, *Laporan multi obyek*, *Laporan POJK*,
-*Laporan POJK bangunan*, *Laporan kapal*, dan *Laporan kapal tug boat*.
+*Laporan POJK bangunan*, *Laporan hotel POJK*, *Laporan hotel POJK multi*, *Laporan kapal*, dan *Laporan kapal tug boat*.
 
 ### Template laporan lengkap kapal (SPI, penjaminan)
 

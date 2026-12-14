@@ -22,7 +22,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from .docx_engine import placeholders_dari_bytes, pindai_kondisi, template_setelah_kondisi, ulang_dari_bytes
 from .frasa import kebutuhan_frasa
-from .isian import BAGIAN, KOMPONEN
+from .isian import BAGIAN, KOMPONEN, WARIS_OBYEK
 from .katalog import Kamus
 from .klien import KUNCI_KLIEN
 from .kondisi import MAKS_ULANG, kunci_syarat
@@ -90,7 +90,12 @@ TIDAK_DIKETIK = {"nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai"
                  "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume",
                  "multi_obyek", "lokasi_multi", "rincian_nilai_obyek", "jumlah_obyek_kalimat",
                  "komponen_indeks", "komponen_hotel", "tabel_rekonsiliasi", "bobot_total", "nilai_rekonsiliasi",
-                 "nilai_rekonsiliasi_dibulatkan"}
+                 "nilai_rekonsiliasi_dibulatkan", "daftar_obyek"}
+
+# Dihitung per obyek (obyek<i>_…) pada laporan POJK multi obyek; tidak perlu baris
+OTOMATIS_PER_OBYEK = {"bab", "lanjut", "komponen", "komponen_biaya", "komponen_indeks", "komponen_hotel",
+                      "tabel_rekonsiliasi", "bobot_total", "nilai_rekonsiliasi", "nilai_rekonsiliasi_dibulatkan",
+                      "nilai_pasar_ribuan"}
 
 KETERANGAN_OTOMATIS = {
     "nilai_pasar": "Bila kosong = jumlah np_* (nilai pasar per komponen).",
@@ -216,7 +221,7 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
         if f"jumlah_{a}" in hanya:
             hanya |= {f"{a}{i}_nama" for i in range(1, MAKS_ULANG + 1)}
     # Multi obyek: obyek1_ … obyekN_, masing-masing dengan jumlah bangunan & sarana yang sama dengan profil
-    obyek = profil.obyek if profil.jenis_obyek in ("properti", "hotel") and "pojk" not in profil.standar.lower() else 1
+    obyek = profil.obyek if profil.jenis_obyek in ("properti", "hotel") else 1
     data["multi_obyek"] = ya(obyek >= 2)
     if "jumlah_obyek" in hanya:
         data["jumlah_obyek"] = str(obyek)
@@ -347,9 +352,15 @@ def susun_formulir(
     contoh = contoh or {}
     dasar = {kunci_dasar(ph) for ph in keb.efektif} - TIDAK_DIKETIK - keb.frasa_dipakai
     dasar = {k for k in dasar if not k.startswith("frasa_")}
+    # Isian otomatis per obyek (bab per obyek POJK) tidak perlu baris
+    dasar = {k for k in dasar if not ((m := _OBYEK_I.match(k)) and k[m.end():] in OTOMATIS_PER_OBYEK)}
     # Rekonsiliasi berbobot: indikasi & bobot per pendekatan tidak tertulis di template, tetapi dipakai hitungannya
-    if "tabel_rekonsiliasi" in {kunci_dasar(ph) for ph in keb.efektif}:
-        dasar |= {"indikasi_pendapatan", "indikasi_biaya", "bobot_pendapatan", "bobot_biaya"}
+    for k in {kunci_dasar(ph) for ph in keb.efektif}:
+        if k.endswith("tabel_rekonsiliasi"):
+            a = k[:-len("tabel_rekonsiliasi")]
+            dasar |= {a + "indikasi_pendapatan", a + "indikasi_biaya", a + "bobot_pendapatan", a + "bobot_biaya"}
+    # POJK multi obyek: isian per obyek yang boleh kosong (= isian umum) — isian umumnya ikut di formulir
+    dasar |= {k[m.end():] for k in dasar if (m := _OBYEK_I.match(k)) and k[m.end():] in WARIS_OBYEK}
     tetap = {kunci_dasar(ph) for ph in keb.tanpa_syarat}
     syarat_norm = {" ".join(s.split()) for s in keb.syarat}
     kunci_syarat_semua = {k for s in syarat_norm for k in kunci_syarat(s)}
@@ -364,7 +375,19 @@ def susun_formulir(
     likuidasi = any(kunci_dasar(ph) == "nilai_likuidasi_ribuan" for ph in keb.efektif)
     komponen: list[str] = []
     obyek = sorted({int(m[1]) for k in dasar if (m := _OBYEK_I.match(k))})
-    if ada_rincian and obyek:       # multi obyek: tanah, bangunan, sarana per obyek; lainnya tetap total
+    bab_obyek = obyek and any(k.endswith("_bab") or k.endswith("_pendekatan_penilaian") for k in dasar
+                              if _OBYEK_I.match(k))
+    if ada_rincian and bab_obyek:   # POJK: semua komponen per obyek (bab penilaian per obyek)
+        for i in obyek:
+            a = f"obyek{i}_"
+            syarat_k = {"tanah": {"luas_tanah"}, "bangunan": {"luas_bangunan", "tipe_bangunan", "bangunan1_nama"},
+                        "sarana": {"sarana1_nama"}, "peralatan": {"rincian_peralatan"},
+                        "kendaraan": {"rincian_kendaraan"}, "ffe": {"rincian_ffe"},
+                        "peralatan_kantor": {"rincian_peralatan_kantor"}, "tanaman": {"rincian_tanaman"}}
+            for k, _, _ in KOMPONEN:
+                if {a + x for x in syarat_k.get(k, set())} & dasar:
+                    komponen += [f"{a}np_{k}"] + ([f"{a}nl_{k}"] if likuidasi else [])
+    elif ada_rincian and obyek:     # multi obyek: tanah, bangunan, sarana per obyek; lainnya tetap total
         for i in obyek:
             a = f"obyek{i}_"
             for k in ("tanah", "bangunan", "sarana"):
@@ -373,7 +396,7 @@ def susun_formulir(
                 if k == "sarana" and not ({a + "sarana1_nama"} & dasar):
                     continue
                 komponen += [f"{a}np_{k}"] + ([f"{a}nl_{k}"] if likuidasi else [])
-    if ada_rincian:
+    if ada_rincian and not bab_obyek:
         for k, _, _ in KOMPONEN:
             if obyek and k in ("tanah", "bangunan", "sarana"):
                 continue
@@ -412,6 +435,9 @@ def susun_formulir(
         elif obyek and k in KETERANGAN_MULTI:
             status = OTOMATIS
             petunjuk = [KETERANGAN_MULTI[k]]
+        elif (m := _OBYEK_I.match(k)) and k[m.end():] in WARIS_OBYEK:
+            status = OTOMATIS
+            petunjuk = [f"Bila kosong = {k[m.end():]} (isian umum untuk semua obyek); isi bila obyek ini berbeda."]
         elif (m := _OBYEK_I.match(k)) and (d := k[m.end():]) in KETERANGAN_OTOMATIS:
             status = OTOMATIS
             petunjuk = [KETERANGAN_OTOMATIS[d].replace(d.split("_")[0] + "_", f"obyek{m[1]}_" + d.split("_")[0] + "_", 1)]

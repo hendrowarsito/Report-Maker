@@ -211,6 +211,41 @@ def hitung_rekonsiliasi(data: dict) -> dict[str, Turunan]:
     return hasil
 
 
+def kunci_tak_terpakai(kunci, dipakai: set[str]) -> list[str]:
+    """
+    Key lembar kerja yang tidak dipakai template maupun hitungan aplikasi. Data per obyek (obyek2_alamat) dianggap
+    dipakai bila padanannya dipakai di blok ulang (obyek1_alamat); np_/nl_/indikasi_/bobot_ dipakai hitungan.
+    """
+    def dasar(k: str) -> str:
+        return re.sub(r"^obyek\d+_", "", k)
+    pakai = {dasar(k) for k in dipakai} | set(WARIS_OBYEK) | {"diskon_likuidasi"} | {
+        f"{a}_{k}" for a in ("np", "nl") for k, _, _ in KOMPONEN} | {
+        f"{a}_{k}" for a in ("indikasi", "bobot") for k, _ in PENDEKATAN_REKON}
+    return sorted(k for k in set(kunci) if k not in dipakai and dasar(k) not in pakai)
+
+
+def romawi(n: int) -> str:
+    """2 → 'II'; 14 → 'XIV'."""
+    hasil = ""
+    for nilai, huruf in ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"),
+                         (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+        while n >= nilai:
+            hasil, n = hasil + huruf, n - nilai
+    return hasil
+
+
+# Laporan POJK multi obyek: isian per obyek (obyek<i>_<kunci>) yang bila kosong memakai isian umum <kunci>
+WARIS_OBYEK = (
+    "pendekatan_penilaian", "metode_pendapatan", "tanggal_inspeksi", "dasar_satu_pendekatan", "alasan_pendekatan",
+    "rf", "tenor_rf", "rpm", "sumber_rpm", "industri_beta", "sumber_beta", "beta_unlevered", "bobot_utang",
+    "bobot_ekuitas", "rbds", "kd", "sumber_kd", "pertumbuhan_kekal", "periode_proyeksi", "kenaikan_arr",
+    "kenaikan_okupansi", "persen_fnb", "persen_lain", "beban_kamar", "beban_fnb", "beban_lain", "beban_operasional",
+    "cadangan_pengganti", "kenaikan_pbb", "kenaikan_asuransi", "management_fee", "bobot_pendapatan", "bobot_biaya",
+    "alasan_rekonsiliasi", "keterangan_perhitungan", "prosedur_biaya", "sumber_tata_kota", "tingkat_diskonto",
+    "alasan_tingkat_diskonto", "tingkat_kapitalisasi", "alasan_tingkat_kapitalisasi",
+)
+
+
 def lengkapi_otomatis(
     data: dict[str, str], dibutuhkan: set[str], format_spi: bool = True,
 ) -> dict[str, Turunan]:
@@ -250,6 +285,22 @@ def lengkapi_otomatis(
         set_("jumlah_obyek_kalimat", bilangan_kurung(len(obyek)), "banyaknya obyek")
         lokasi = list(dict.fromkeys(x for i in obyek if (x := _lokasi_singkat(d, f"obyek{i}_"))))
         set_("lokasi_multi", gabung_dan(lokasi), "kabupaten/kota & provinsi tiap obyek")
+        # POJK multi obyek: daftar obyek di bab I, nomor bab per obyek (II, III, …), isian umum → per obyek
+        nama_obyek = []
+        for no, i in enumerate(obyek, 1):
+            a = f"obyek{i}_"
+            nama = _isi(d, a + "nama") or f"Obyek {no}"
+            letak = _lokasi_singkat(d, a)
+            nama_obyek.append(nama[:1].upper() + nama[1:] + (f" di {letak}" if letak else ""))
+            set_obyek(a + "bab", romawi(no + 1), f"nomor bab obyek ke-{no} (bab I = uraian umum)")
+            if no >= 2:
+                set_obyek(a + "lanjut", "ya", "obyek ke-2 dst. mulai di halaman baru")
+            for k in WARIS_OBYEK:
+                if _isi(d, k):
+                    set_obyek(a + k, _isi(d, k), f"sama dengan {k} (isian umum)")
+        set_("daftar_obyek", "\n".join(n + (";" if j < len(nama_obyek) - 2 else "; dan" if j == len(nama_obyek) - 2
+                                              else ".") for j, n in enumerate(nama_obyek)),
+             "nama & lokasi tiap obyek (obyek<i>_nama)")
         for i in obyek:
             a = f"obyek{i}_"
             if daftar := _baris(_isi(d, a + "daftar_sertifikat")):
@@ -267,6 +318,23 @@ def lengkapi_otomatis(
                     d[a + total] = str(round(sum(_angka(d, f"{a}{awal}_{k}") for k in ada)))
                     if butuh(a + total):
                         hasil[a + total] = Turunan(d[a + total], "jumlah " + " + ".join(f"{a}{awal}_{k}" for k in ada))
+            # Bab per obyek (POJK): komponen, CAPM/WACC, dan rekonsiliasi dihitung dari isian obyek ini
+            hotel = _isi(d, "jenis_obyek").lower() == "hotel"
+            ada = [(k, label.lower()) for k, label, _ in komponen_d if _angka(d, f"{a}np_{k}") is not None]
+            indeks = {"ffe", "peralatan", "peralatan_kantor"} if hotel else set()
+            set_obyek(a + "komponen_biaya", gabung_dan([lb for k, lb in ada if k not in {"tanah", "kendaraan"} | indeks]),
+                      f"komponen bernilai {a}np_* selain tanah dan kendaraan")
+            set_obyek(a + "komponen", gabung_dan([lb for k, lb in ada if k not in ("tanah", "kendaraan")]),
+                      f"komponen bernilai {a}np_* selain tanah dan kendaraan")
+            set_obyek(a + "komponen_indeks", gabung_dan([lb for k, lb in ada if k in indeks]),
+                      f"FF&E, mesin, dan peralatan kantor bernilai ({a}np_*)")
+            set_obyek(a + "komponen_hotel", gabung_dan([lb for k, lb in ada if k != "kendaraan"]),
+                      f"komponen bernilai {a}np_* selain kendaraan")
+            sub = ({k: d[k] for k in WARIS_OBYEK if _isi(d, k)} | {k[len(a):]: v for k, v in d.items()
+                   if k.startswith(a)} | {"jenis_obyek": _isi(d, "jenis_obyek")})
+            for k, t in (hitung_wacc(sub) | hitung_rekonsiliasi(sub)).items():
+                set_obyek(a + k, t.nilai, f"{a}: {t.asal}")
+                sub[k] = t.nilai
         # Komponen total = jumlah komponen semua obyek (np_tanah = obyek1_np_tanah + obyek2_np_tanah + …)
         for awal in ("np", "nl"):
             for k, _, luas in komponen_d:
@@ -359,9 +427,9 @@ def lengkapi_otomatis(
                 baris.append("\t".join(["", f"Jumlah obyek {no}", ribu(a + "nilai_pasar")]
                                        + ([ribu(a + "nilai_likuidasi")] if ada_nl else [])))
             else:
-                baris.append(f"{judul}\t")
-                baris += ["\t".join([label, ribu(f"{a}np_{k}")]) for k, label, _ in kk]
-                baris.append("\t".join([f"Jumlah obyek {no}", ribu(a + "nilai_pasar")]))
+                baris.append(f"{no}.\t{judul}")
+                baris += ["\t".join(["", label, ribu(f"{a}np_{k}")]) for k, label, _ in kk]
+                baris.append("\t".join(["", f"Jumlah obyek {no}", ribu(a + "nilai_pasar")]))
             if (np_ := _angka(d, a + "nilai_pasar")) is not None:
                 nl_ = _angka(d, a + "nilai_likuidasi")
                 tabel.append("\t".join([f"{no}.", nama + (f", {_lokasi_singkat(d, a)}" if _lokasi_singkat(d, a) else ""),
@@ -533,7 +601,14 @@ def periksa_isian(
         if "pendapatan" not in pdk:
             saklar.append("`jenis_obyek` = hotel tetapi `pendekatan_penilaian` tidak memuat pendekatan pendapatan — "
                           "hotel lazim dinilai dengan DCF (pendekatan pendapatan) dan pendekatan biaya")
-        if "pendapatan" in pdk and not _isi(data, "jumlah_kamar"):
+        if _isi(data, "multi_obyek"):       # per obyek: pendekatan sendiri atau isian umum
+            kurang = [str(i) for i in indeks_obyek(data)
+                      if "pendapatan" in (_isi(data, f"obyek{i}_pendekatan_penilaian") or pdk).lower()
+                      and not (_isi(data, f"obyek{i}_jumlah_kamar") or _isi(data, "jumlah_kamar"))]
+            if kurang:
+                saklar.append(f"`jenis_obyek` = hotel tetapi `obyek<i>_jumlah_kamar` kosong untuk obyek "
+                              f"{', '.join(kurang)} — bagian data operasional hotel tidak lengkap")
+        elif "pendapatan" in pdk and not _isi(data, "jumlah_kamar"):
             saklar.append("`jenis_obyek` = hotel tetapi `jumlah_kamar` kosong — bagian data operasional hotel "
                           "dan asumsi pendapatan kamar tidak lengkap")
     if jenis == "mesin":
@@ -549,9 +624,9 @@ def periksa_isian(
         saklar.append(f"`jenis_obyek` = {jenis} tidak bisa digabung dengan `standar_laporan` SPI + POJK — "
                       "format POJK hanya untuk properti; isi `standar_laporan` = SPI")
     if _isi(data, "multi_obyek"):
-        if jenis in ("kapal", "mesin") or "pojk" in _isi(data, "standar_laporan").lower():
-            saklar.append("Laporan multi obyek (obyek1_, obyek2_, …) baru tersedia untuk properti dengan standar "
-                          "SPI — laporan kapal/POJK memakai satu obyek")
+        if jenis in ("kapal", "mesin"):
+            saklar.append("Laporan multi obyek (obyek1_, obyek2_, …) hanya untuk properti dan hotel — laporan "
+                          "kapal/mesin saja memakai satu obyek")
         tanpa = [str(i) for i in indeks_obyek(data)
                  if not any(_isi(data, f"obyek{i}_np_{k}") for k, _, _ in KOMPONEN)]
         if tanpa:
@@ -622,13 +697,21 @@ def periksa_isian(
                 angka.append(f"`{total}_usd` × `kurs_usd` = Rp {format_ribuan(round(usd * kurs))}, tidak sepadan "
                              f"dengan `{total}` (Rp {format_ribuan(round(rp))}) — samakan, atau kosongkan nilai "
                              "Rupiah/komponen agar dihitung dari US$ × kurs")
-    # Rekonsiliasi berbobot (hotel): nilai pasar ≈ Σ indikasi × bobot (selisih pembulatan ≤ 1% masih wajar)
-    rek = hitung_rekonsiliasi(data)
-    if "nilai_rekonsiliasi" in rek and (n := _angka(data, "nilai_pasar")):
-        r = float(rek["nilai_rekonsiliasi"].nilai)
-        if abs(n - r) > 0.01 * r:
-            angka.append(f"`nilai_pasar` ({format_ribuan(round(n))}) jauh dari hasil rekonsiliasi "
-                         f"Σ indikasi × bobot ({format_ribuan(round(r))})")
+    # Rekonsiliasi berbobot (hotel): nilai pasar ≈ Σ indikasi × bobot (selisih pembulatan ≤ 1% masih wajar);
+    # laporan multi obyek: per obyek (obyek<i>_indikasi_*, bobot per obyek atau isian umum)
+    for a in [""] + [f"obyek{i}_" for i in indeks_obyek(data)]:
+        sub = {k[len(a):]: v for k, v in data.items() if k.startswith(a)} if a else data
+        if a:
+            sub = {k: data[k] for k in WARIS_OBYEK if _isi(data, k)} | {k: v for k, v in sub.items() if _isi(sub, k)}
+            ada = [k for k, _, _ in KOMPONEN if _angka(sub, f"np_{k}") is not None]
+            if ada and not _isi(sub, "nilai_pasar"):
+                sub["nilai_pasar"] = str(sum(_angka(sub, f"np_{k}") for k in ada))
+        rek = hitung_rekonsiliasi(sub)
+        if "nilai_rekonsiliasi" in rek and (n := _angka(sub, "nilai_pasar")):
+            r = float(rek["nilai_rekonsiliasi"].nilai)
+            if abs(n - r) > 0.01 * r:
+                angka.append(f"`{a}nilai_pasar` ({format_ribuan(round(n))}) jauh dari hasil rekonsiliasi "
+                             f"Σ indikasi × bobot ({format_ribuan(round(r))})")
     if angka:
         hasil.append(Hasil("error", "Angka di lembar kerja tidak saling cocok", angka))
 
