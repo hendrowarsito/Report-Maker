@@ -328,6 +328,33 @@ Bila yang dinilai hanya mesin dan peralatan (dan/atau kendaraan), tanpa tanah da
 Teks premis dan asumsi mesin masih **draf, perlu QC**. Pemeriksaan ② mengingatkan bila `jenis_obyek` = mesin tetapi
 ada data tanah/bangunan, atau belum ada `rincian_peralatan`/`np_peralatan`. Contoh fiktif: sheet *Laporan mesin saja*.
 
+### Laporan hotel
+
+Untuk hotel (properti operasional), pilih *Jenis obyek* = *Hotel (properti operasional)* di profil
+(`jenis_obyek` = `hotel`; standar SPI atau SPI + POJK). Bawaan pendekatan: pendekatan pendapatan (DCF) dan pendekatan
+biaya. Hasilnya:
+
+- Asumsi pokok tambahan: *Obyek Penilaian merupakan satu kesatuan usaha yang dikelola oleh manajemen yang kompeten.*
+- Pendekatan pendapatan memakai narasi DCF hotel: pendapatan kamar (kamar terjual × ARR), F&B dan lain-lain sebagai
+  % pendapatan kamar, beban departemental, beban operasional, biaya tetap (cadangan penggantian, PBB, asuransi,
+  management fee), NOI, nilai kekal, dan indikasi nilai (`jumlah_kamar`, `arr_tahun1`, `okupansi_tahun1`, `persen_fnb`,
+  `pv_noi`, `nilai_terminal`, `indikasi_pendapatan`, …). Tabel proyeksi tetap ditempel manual.
+- Tingkat diskonto CAPM/WACC dihitung aplikasi dari `rf`, `rpm`, `beta_unlevered`, `bobot_utang` (atau
+  `bobot_ekuitas`), `kd`, dan `rbds`: DER = Wd ÷ We, βL = βU × (1 + DER), ke = Rf + βL × RPm − RBDS,
+  WACC = ke × We + kd × Wd, lalu `tingkat_diskonto` = WACC. Tanpa `rf` → paragraf `tingkat_diskonto` biasa.
+- Rekonsiliasi berbobot dihitung aplikasi dari `indikasi_pendapatan`, `indikasi_biaya` (dan `indikasi_pasar`) serta
+  `bobot_*` (satu bobot boleh kosong = 100% − bobot lain): tabel Uraian/Indikasi/Bobot/Nilai Tertimbang dan
+  kalimat nilai pasar. `np_*` diisi alokasi nilai hasil rekonsiliasi; pemeriksaan ② mengingatkan bila
+  `nilai_pasar` berbeda > 1% dari hasil rekonsiliasi.
+- Komponen baru: *Furniture, Fixture, dan Peralatan Hotel* (`rincian_ffe`, `np_ffe`) dan *Peralatan Kantor*
+  (`rincian_peralatan_kantor`, `np_peralatan_kantor`), dinilai dengan metode indeks biaya; mesin disebut
+  *Mesin-Mesin*. `komponen_biaya` hotel hanya bangunan/sarana (BPB per m²).
+- Bab E: *Data Operasional Hotel* (`klasifikasi_hotel`, `operator_hotel`, `jumlah_kamar`, `tipe_kamar`,
+  `fasilitas_hotel`, `tahun_operasi_hotel`), FF&E, dan peralatan kantor.
+
+Teks hotel masih **draf, perlu QC**. Contoh fiktif: sheet *Laporan hotel* (SPI, jaminan) dan *Laporan hotel POJK*.
+Laporan POJK multi hotel dengan bab per obyek menyusul (Tahap H2).
+
 ### Daftar dan baris baru dalam satu sel
 
 Nilai yang ditulis beberapa baris di satu sel Excel (Alt+Enter):

@@ -115,7 +115,11 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
                                  key=f"profil_likuidasi_{pf.tujuan}")
     if "pendekatan_penilaian" in ada:
         lain = "(diisi sendiri di lembar kerja)"
-        pilih = st.selectbox("Pendekatan penilaian", [*PILIHAN["pendekatan_penilaian"], lain], key="profil_pdk")
+        opsi = [*PILIHAN["pendekatan_penilaian"], lain]
+        # hotel: bawaan pendekatan pendapatan (DCF) + biaya; key terpisah agar bawaan ikut jenis obyek
+        hotel = pf.jenis_obyek == "hotel"
+        pilih = st.selectbox("Pendekatan penilaian", opsi, index=len(opsi) - 2 if hotel else 0,
+                             key="profil_pdk_hotel" if hotel else "profil_pdk")
         pf.pendekatan = "" if pilih == lain else pilih
     if pf.jenis_obyek == "kapal":       # bangunan, sarana, tanaman, mesin & kendaraan hanya untuk properti
         pf.bangunan = 0
@@ -146,6 +150,17 @@ def _profil(keb) -> tuple[Profil | None, dict[str, str]]:
         maks = n_srn if "jumlah_sarana" in ada else min(n_srn, MAKS_SARANA)
         pf.sarana = int(d2.number_input("Jumlah sarana pelengkap" + per, 0, maks, value=1,
                                         key="profil_sarana"))
+    if pf.jenis_obyek == "hotel":       # hotel: FF&E, mesin, peralatan kantor, kendaraan
+        h1, h2, h3, h4 = st.columns(4)
+        if "rincian_ffe" in ada:
+            pf.ffe = h1.toggle("Ada FF&E hotel", value=True, key="profil_ffe")
+        if "rincian_peralatan" in ada:
+            pf.peralatan = h2.toggle("Ada mesin", value=True, key="profil_peralatan_h")
+        if "rincian_peralatan_kantor" in ada:
+            pf.kantor = h3.toggle("Ada peralatan kantor", value=True, key="profil_kantor")
+        if "rincian_kendaraan" in ada:
+            pf.kendaraan = h4.toggle("Ada kendaraan", value=False, key="profil_kendaraan")
+        return pf, data_profil(pf, keb.syarat)[2]
     if "rincian_peralatan" in ada:
         pf.peralatan = d3.toggle("Ada mesin/peralatan", value=False, key="profil_peralatan")
     if "rincian_kendaraan" in ada:

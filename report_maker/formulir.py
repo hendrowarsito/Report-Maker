@@ -88,7 +88,9 @@ URUTAN_STATUS = [WAJIB, PENENTU, OPSIONAL, OTOMATIS, DROPDOWN]
 # Dihitung aplikasi dari data lain; tidak perlu baris di formulir
 TIDAK_DIKETIK = {"nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai",
                  "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume",
-                 "multi_obyek", "lokasi_multi", "rincian_nilai_obyek", "jumlah_obyek_kalimat"}
+                 "multi_obyek", "lokasi_multi", "rincian_nilai_obyek", "jumlah_obyek_kalimat",
+                 "komponen_indeks", "komponen_hotel", "tabel_rekonsiliasi", "bobot_total", "nilai_rekonsiliasi",
+                 "nilai_rekonsiliasi_dibulatkan"}
 
 KETERANGAN_OTOMATIS = {
     "nilai_pasar": "Bila kosong = jumlah np_* (nilai pasar per komponen).",
@@ -98,6 +100,16 @@ KETERANGAN_OTOMATIS = {
     "tanggal_inspeksi": "Bila kosong = tanggal_penilaian.",
     "jumlah_obyek": "Dari profil laporan; bila kosong = banyaknya obyek<i>_ yang terisi.",
     "nilai_likuidasi_usd": "Bila kosong = nilai_pasar_usd × (1 − diskon_likuidasi).",
+    "bobot_ekuitas": "Bila kosong = 100% − bobot_utang.",
+    "bobot_utang": "Bila kosong = 100% − bobot_ekuitas.",
+    "der": "Bila kosong = bobot_utang ÷ bobot_ekuitas.",
+    "beta_relevered": "Bila kosong = beta_unlevered × (1 + der).",
+    "ke": "Bila kosong = rf + beta_relevered × rpm − rbds.",
+    "wacc": "Bila kosong = ke × bobot_ekuitas + kd × bobot_utang.",
+    "tingkat_diskonto": "Bila kosong = wacc.",
+    "rekonsiliasi_bobot": "Bila kosong = disusun dari bobot_<pendekatan> (bila indikasi_<pendekatan> terisi).",
+    "bobot_pendapatan": "Bila kosong = 100% − bobot pendekatan lain.",
+    "bobot_biaya": "Bila kosong = 100% − bobot pendekatan lain.",
 }
 # Laporan dalam US$ (kapal): nilai Rupiah dihitung dari kurs
 KETERANGAN_RUPIAH_DARI_USD = {
@@ -111,7 +123,7 @@ TUJUAN = {"Jaminan utang": "jaminan", "Lelang (eks agunan)": "lelang",
           "Transaksi / umum": "transaksi"}
 TUJUAN_LIKUIDASI = {"jaminan", "lelang"}      # tujuan yang lazim memakai nilai likuidasi
 JENIS_OBYEK = {"Properti (tanah & bangunan)": "properti", "Mesin & peralatan (tanpa tanah/bangunan)": "mesin",
-               "Kapal": "kapal"}
+               "Hotel (properti operasional)": "hotel", "Kapal": "kapal"}
 STANDAR = {"SPI": "SPI", "SPI + POJK (pasar modal)": "SPI + POJK"}
 
 PILIHAN = {
@@ -123,6 +135,8 @@ PILIHAN = {
         "pendekatan pendapatan (income approach)",
         "pendekatan biaya (cost approach) yang di dalamnya termasuk pendekatan pasar (market approach), serta "
         "pendekatan pendapatan (income approach)",
+        "pendekatan pendapatan (income approach) dan pendekatan biaya (cost approach) yang di dalamnya termasuk "
+        "pendekatan pasar (market approach)",
     ],
     "metode_pendapatan": ["kapitalisasi langsung (direct capitalization)",
                           "arus kas terdiskonto (discounted cash flow/DCF)"],
@@ -158,7 +172,9 @@ class Profil:
     peralatan: bool = False
     kendaraan: bool = False
     tanaman: bool = False
-    jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / mesin / kapal)
+    ffe: bool = False                 # hotel: furniture, fixture, dan peralatan hotel
+    kantor: bool = False              # hotel: peralatan kantor
+    jenis_obyek: str = "properti"     # nilai jenis_obyek (properti / mesin / hotel / kapal)
     standar: str = "SPI"              # nilai standar_laporan (SPI / SPI + POJK)
     obyek: int = 1                    # jumlah obyek (≥ 2: laporan multi obyek, blok {{#ulang obyek}})
 
@@ -173,7 +189,7 @@ def kunci_profil(syarat: set[str]) -> set[str]:
     ada = {k for s in syarat for k in kunci_syarat(s)}
     calon = {"tujuan_penugasan", "jenis_obyek", "standar_laporan", "pendekatan_penilaian", "nilai_likuidasi", "nilai_pasar_usd", "luas_bangunan",
              "rincian_peralatan", "rincian_kendaraan", "rincian_tanaman", "jumlah_bangunan", "jumlah_sarana",
-             "jumlah_obyek", "multi_obyek"} | {
+             "rincian_ffe", "rincian_peralatan_kantor", "jumlah_obyek", "multi_obyek"} | {
         f"{a}{i}_nama" for a in ("bangunan", "sarana") for i in range(1, MAKS_ULANG + 1)}
     return ada & calon
 
@@ -190,6 +206,7 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
             "nilai_likuidasi": ya(profil.likuidasi), "nilai_pasar_usd": ya(profil.usd),
             "luas_bangunan": ya(profil.bangunan), "rincian_peralatan": ya(profil.peralatan),
             "rincian_kendaraan": ya(profil.kendaraan), "rincian_tanaman": ya(profil.tanaman),
+            "rincian_ffe": ya(profil.ffe), "rincian_peralatan_kantor": ya(profil.kantor),
             "jumlah_bangunan": str(profil.bangunan), "jumlah_sarana": str(profil.sarana)}
     for i in range(1, MAKS_ULANG + 1):
         data[f"bangunan{i}_nama"] = ya(i <= profil.bangunan)
@@ -199,7 +216,7 @@ def data_profil(profil: Profil, syarat: set[str]) -> tuple[dict[str, str], set[s
         if f"jumlah_{a}" in hanya:
             hanya |= {f"{a}{i}_nama" for i in range(1, MAKS_ULANG + 1)}
     # Multi obyek: obyek1_ … obyekN_, masing-masing dengan jumlah bangunan & sarana yang sama dengan profil
-    obyek = profil.obyek if profil.jenis_obyek == "properti" and "pojk" not in profil.standar.lower() else 1
+    obyek = profil.obyek if profil.jenis_obyek in ("properti", "hotel") and "pojk" not in profil.standar.lower() else 1
     data["multi_obyek"] = ya(obyek >= 2)
     if "jumlah_obyek" in hanya:
         data["jumlah_obyek"] = str(obyek)
@@ -330,6 +347,9 @@ def susun_formulir(
     contoh = contoh or {}
     dasar = {kunci_dasar(ph) for ph in keb.efektif} - TIDAK_DIKETIK - keb.frasa_dipakai
     dasar = {k for k in dasar if not k.startswith("frasa_")}
+    # Rekonsiliasi berbobot: indikasi & bobot per pendekatan tidak tertulis di template, tetapi dipakai hitungannya
+    if "tabel_rekonsiliasi" in {kunci_dasar(ph) for ph in keb.efektif}:
+        dasar |= {"indikasi_pendapatan", "indikasi_biaya", "bobot_pendapatan", "bobot_biaya"}
     tetap = {kunci_dasar(ph) for ph in keb.tanpa_syarat}
     syarat_norm = {" ".join(s.split()) for s in keb.syarat}
     kunci_syarat_semua = {k for s in syarat_norm for k in kunci_syarat(s)}
@@ -368,6 +388,10 @@ def susun_formulir(
             if k == "kendaraan" and not ({"rincian_kendaraan"} & dasar):
                 continue
             if k == "tanaman" and not ({"rincian_tanaman"} & dasar):
+                continue
+            if k == "ffe" and "rincian_ffe" not in dasar:
+                continue
+            if k == "peralatan_kantor" and "rincian_peralatan_kantor" not in dasar:
                 continue
             komponen.append(f"np_{k}")
             if likuidasi:
