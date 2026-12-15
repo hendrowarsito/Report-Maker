@@ -363,6 +363,7 @@ biaya. Hasilnya:
 - Tingkat diskonto CAPM/WACC dihitung aplikasi dari `rf`, `rpm`, `beta_unlevered`, `bobot_utang` (atau
   `bobot_ekuitas`), `kd`, dan `rbds`: DER = Wd ÷ We, βL = βU × (1 + DER), ke = Rf + βL × RPm − RBDS,
   WACC = ke × We + kd × Wd, lalu `tingkat_diskonto` = WACC. Tanpa `rf` → paragraf `tingkat_diskonto` biasa.
+  RBDS sengaja dikurangkan: RPm dari Damodaran sudah memuat risiko negara, jadi dikurangkan agar tidak dihitung ganda.
 - Rekonsiliasi berbobot dihitung aplikasi dari `indikasi_pendapatan`, `indikasi_biaya` (dan `indikasi_pasar`) serta
   `bobot_*` (satu bobot boleh kosong = 100% − bobot lain): tabel Uraian/Indikasi/Bobot/Nilai Tertimbang dan
   kalimat nilai pasar. `np_*` diisi alokasi nilai hasil rekonsiliasi; pemeriksaan ② mengingatkan bila
@@ -370,6 +371,9 @@ biaya. Hasilnya:
 - Komponen baru: *Furniture, Fixture, dan Peralatan Hotel* (`rincian_ffe`, `np_ffe`) dan *Peralatan Kantor*
   (`rincian_peralatan_kantor`, `np_peralatan_kantor`), dinilai dengan metode indeks biaya; mesin disebut
   *Mesin-Mesin*. `komponen_biaya` hotel hanya bangunan/sarana (BPB per m²).
+- Judul sampul: *LAPORAN PENILAIAN HOTEL* bila semua obyek hotel (`semua_hotel` otomatis "ya"; pada multi obyek
+  tiap obyek punya `obyek<i>_jumlah_kamar` atau namanya memuat "hotel"). Bila ada obyek lain (mis. tanah kosong),
+  judul tetap *LAPORAN PENILAIAN PROPERTI*.
 - Bab E: *Data Operasional Hotel* (`klasifikasi_hotel`, `operator_hotel`, `jumlah_kamar`, `tipe_kamar`,
   `fasilitas_hotel`, `tahun_operasi_hotel`), FF&E, dan peralatan kantor.
 

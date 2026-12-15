@@ -90,7 +90,7 @@ TIDAK_DIKETIK = {"nilai_pasar_ribuan", "nilai_likuidasi_ribuan", "rincian_nilai"
                  "nilai_pasar_usd_resume", "nilai_likuidasi_usd_resume",
                  "multi_obyek", "lokasi_multi", "rincian_nilai_obyek", "jumlah_obyek_kalimat",
                  "komponen_indeks", "komponen_hotel", "tabel_rekonsiliasi", "bobot_total", "nilai_rekonsiliasi",
-                 "nilai_rekonsiliasi_dibulatkan", "daftar_obyek"}
+                 "nilai_rekonsiliasi_dibulatkan", "daftar_obyek", "semua_hotel"}
 
 # Dihitung per obyek (obyek<i>_…) pada laporan POJK multi obyek; tidak perlu baris
 OTOMATIS_PER_OBYEK = {"bab", "lanjut", "komponen", "komponen_biaya", "komponen_indeks", "komponen_hotel",

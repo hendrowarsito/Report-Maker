@@ -98,3 +98,17 @@ def test_kunci_tak_terpakai_per_obyek():
     data = ["obyek1_alamat", "obyek2_alamat", "obyek3_np_tanah", "obyek2_indikasi_biaya", "bobot_pendapatan",
             "obyek2_salah_ketik", "kunci_lain"]
     assert kunci_tak_terpakai(data, {"obyek1_alamat", "alamat"}) == ["kunci_lain", "obyek2_salah_ketik"]
+
+
+def test_judul_sampul_hotel():
+    """Semua obyek hotel → LAPORAN PENILAIAN HOTEL; ada obyek lain (tanah kosong) → LAPORAN PENILAIAN PROPERTI."""
+    def judul(data):
+        return [b for b in _render(data)[0] if b.startswith("LAPORAN PENILAIAN")]
+    assert judul(_sheet("Laporan hotel")) == ["LAPORAN PENILAIAN HOTEL"]
+    assert judul(_sheet("Laporan hotel POJK")) == ["LAPORAN PENILAIAN HOTEL"]
+    multi = _sheet(SHEET)
+    assert judul(multi) == ["LAPORAN PENILAIAN PROPERTI"]
+    dua_hotel = {k: v for k, v in multi.items() if not k.startswith("obyek3_")} | {"jumlah_obyek": "2"}
+    assert judul(dua_hotel) == ["LAPORAN PENILAIAN HOTEL"]
+    assert judul(_sheet("Laporan POJK")) == ["LAPORAN PENILAIAN PROPERTI"]
+    assert judul(_sheet("Laporan mesin saja")) == ["LAPORAN PENILAIAN MESIN DAN PERALATAN"]

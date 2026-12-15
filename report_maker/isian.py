@@ -280,6 +280,13 @@ def lengkapi_otomatis(
     # Laporan multi obyek (template dengan blok {{#ulang obyek}}): nilai per obyek → komponen total
     obyek = indeks_obyek(d) if ("multi_obyek" in dibutuhkan or "jumlah_obyek" in dibutuhkan) else []
     multi = len(obyek) >= 2
+    # Judul sampul "LAPORAN PENILAIAN HOTEL" bila semua obyek hotel (multi: tiap obyek punya jumlah_kamar atau
+    # namanya memuat "hotel"); ada obyek lain (mis. tanah kosong) → tetap "LAPORAN PENILAIAN PROPERTI"
+    if _isi(d, "jenis_obyek").lower() == "hotel":
+        def hotel_ke(a: str) -> bool:
+            return bool(_isi(d, a + "jumlah_kamar")) or "hotel" in _isi(d, a + "nama").lower()
+        if not multi or all(hotel_ke(f"obyek{i}_") for i in obyek):
+            set_("semua_hotel", "ya", "jenis_obyek hotel dan semua obyek hotel")
     if multi:
         set_("multi_obyek", "ya", f"{len(obyek)} obyek (obyek1_ … obyek{obyek[-1]}_)")
         set_("jumlah_obyek_kalimat", bilangan_kurung(len(obyek)), "banyaknya obyek")
