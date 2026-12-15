@@ -373,7 +373,8 @@ biaya. Hasilnya:
   *Mesin-Mesin*. `komponen_biaya` hotel hanya bangunan/sarana (BPB per m²).
 - Judul sampul: *LAPORAN PENILAIAN HOTEL* bila semua obyek hotel (`semua_hotel` otomatis "ya"; pada multi obyek
   tiap obyek punya `obyek<i>_jumlah_kamar` atau namanya memuat "hotel"). Bila ada obyek lain (mis. tanah kosong),
-  judul tetap *LAPORAN PENILAIAN PROPERTI*.
+  judul tetap *LAPORAN PENILAIAN PROPERTI*. Baris *Hal* di surat dan footer ikut: *Penilaian Hotel Milik/yang
+  Dikuasai oleh …* (frasa `frasa_hal_penilaian`/`frasa_judul_penilaian` bersyarat `semua_hotel`).
 - Bab E: *Data Operasional Hotel* (`klasifikasi_hotel`, `operator_hotel`, `jumlah_kamar`, `tipe_kamar`,
   `fasilitas_hotel`, `tahun_operasi_hotel`), FF&E, dan peralatan kantor.
 

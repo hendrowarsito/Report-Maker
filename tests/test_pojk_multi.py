@@ -112,3 +112,23 @@ def test_judul_sampul_hotel():
     assert judul(dua_hotel) == ["LAPORAN PENILAIAN HOTEL"]
     assert judul(_sheet("Laporan POJK")) == ["LAPORAN PENILAIAN PROPERTI"]
     assert judul(_sheet("Laporan mesin saja")) == ["LAPORAN PENILAIAN MESIN DAN PERALATAN"]
+
+
+def test_hal_dan_footer_hotel():
+    """Hal & footer ikut judul: Penilaian Hotel bila semua obyek hotel."""
+    from docx import Document
+    from io import BytesIO
+    from tests.test_multi_obyek import _render_bytes
+
+    def hal_footer(data):
+        d = Document(BytesIO(_render_bytes(data)))
+        ps = [p.text for p in d.paragraphs]
+        hal = next(t for t in ps if t.startswith("Hal\t"))
+        kaki = {p.text.split("\t")[0] for s in d.sections for p in s.footer.paragraphs if p.text.strip()}
+        return hal, kaki
+    assert hal_footer(_sheet("Laporan hotel")) == (
+        "Hal\t:\tPenilaian Hotel yang Dikuasai oleh", {"Penilaian Hotel yang Dikuasai oleh PT Contoh Graha Wisata"})
+    assert hal_footer(_sheet("Laporan hotel POJK")) == (
+        "Hal\t:\tPenilaian Hotel Milik/Atas Nama", {"Penilaian Hotel Milik/Atas Nama PT Contoh Graha Wisata"})
+    assert hal_footer(_sheet(SHEET)) == (
+        "Hal\t:\tPenilaian Properti Milik/Atas Nama", {"Penilaian Properti Milik/Atas Nama PT Contoh Graha Wisata"})
