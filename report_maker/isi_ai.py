@@ -13,7 +13,7 @@ from dataclasses import asdict
 import anthropic
 
 from .ai import minta_json
-from .analisis import _cocokkan_nama, _digit, blok_sumber
+from .analisis import _cocokkan_nama, _digit, susun_sumber
 from .formulir import BarisFormulir, IsianTerisi
 from .terbilang import parse_angka
 
@@ -115,15 +115,8 @@ def isi_formulir_ai(
     Kembalikan ({key: isian}, catatan). konteks: {placeholder: kalimat template}.
     Key "dropdown" (klien/tim) tetap diminta: proposal biasanya memuatnya.
     """
-    konten: list[dict] = []
-    sel_per_file: dict[str, dict[str, str]] = {}
-    for nama, isi in sumber:
-        blok, sel = blok_sumber(nama, isi)
-        if blok["type"] == "image":
-            konten.append({"type": "text", "text": f"# Foto dokumen: {nama}"})
-        konten.append(blok)
-        if sel:
-            sel_per_file[nama] = sel
+    siap = susun_sumber(sumber)            # lembar kerja besar dipangkas agar muat batas permintaan
+    konten, sel_per_file = siap.konten, siap.sel_per_file
     if konten:
         konten[-1]["cache_control"] = {"type": "ephemeral"}
 

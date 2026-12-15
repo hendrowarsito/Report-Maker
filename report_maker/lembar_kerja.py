@@ -105,18 +105,48 @@ def baca_tabel_ulang(xlsx_bytes: bytes, awalan: set[str]) -> dict[str, str]:
     return hasil
 
 
-def sel_ke_teks(sel: dict[str, str]) -> str:
-    """Sel dikelompokkan per sheet dan baris: '## Sheet: X\\nA1: Luas | B1: 312'."""
+# Batas teks lembar kerja dalam satu permintaan Claude (± 670 ribu token; batas konteks 1 juta)
+MAKS_KARAKTER_EXCEL = 2_000_000
+
+
+def sel_ke_teks(sel: dict[str, str], maks_karakter: int | None = None) -> str:
+    """
+    Sel dikelompokkan per sheet dan baris: '## Sheet: X\nA1: Luas | B1: 312'.
+    maks_karakter: bila teks lebih panjang, sheet kecil dikirim utuh dan sheet besar dipotong per baris
+    (dengan catatan berapa baris yang tidak dikirim), agar muat batas permintaan Claude.
+    """
     per_sheet: dict[str, dict[int, list[str]]] = {}
     for ref, teks in sel.items():
         sheet, koord = ref.rsplit("!", 1)
         baris = int(re.sub(r"\D", "", koord))
         isi = teks.replace("\n", " / ")
         per_sheet.setdefault(sheet, {}).setdefault(baris, []).append(f"{koord}: {isi}")
-    return "\n\n".join(
-        f"## Sheet: {sheet}\n" + "\n".join(" | ".join(r) for r in baris.values())
-        for sheet, baris in per_sheet.items()
-    )
+    sheet_baris = {sheet: [" | ".join(r) for r in baris.values()] for sheet, baris in per_sheet.items()}
+    panjang = {sh: sum(len(b) + 1 for b in bs) + len(sh) + 12 for sh, bs in sheet_baris.items()}
+    jatah = {sh: n for sh, n in panjang.items()}
+    if maks_karakter is not None and sum(panjang.values()) > maks_karakter:
+        # pembagian merata: sheet yang lebih kecil dari bagiannya dikirim utuh, sisanya dibagi ke sheet besar
+        sisa, antre = maks_karakter, sorted(panjang, key=panjang.get)
+        while antre:
+            bagian = sisa // len(antre)
+            sh = antre.pop(0)
+            jatah[sh] = min(panjang[sh], max(bagian, 0))
+            sisa -= jatah[sh]
+    bagian_teks = []
+    for sh, bs in sheet_baris.items():
+        if jatah[sh] >= panjang[sh]:
+            bagian_teks.append(f"## Sheet: {sh}\n" + "\n".join(bs))
+            continue
+        ambil, n = [], len(sh) + 12
+        for b in bs:
+            if n + len(b) + 1 > jatah[sh]:
+                break
+            ambil.append(b)
+            n += len(b) + 1
+        sisa_baris = len(bs) - len(ambil)
+        bagian_teks.append(f"## Sheet: {sh}\n" + "\n".join(ambil) + f"\n… ({sisa_baris} baris berikutnya di sheet "
+                           "ini tidak dikirim karena lembar kerja terlalu besar)")
+    return "\n\n".join(bagian_teks)
 
 
 # =============================================================================
@@ -248,7 +278,7 @@ def petakan_dengan_ai(
     konten = [
         {
             "type": "text",
-            "text": f"# Isi lembar kerja\n\n{sel_ke_teks(sel)}",
+            "text": f"# Isi lembar kerja\n\n{sel_ke_teks(sel, MAKS_KARAKTER_EXCEL)}",
             # Lembar kerja yang sama dipakai ulang saat memetakan key berikutnya
             "cache_control": {"type": "ephemeral"},
         },

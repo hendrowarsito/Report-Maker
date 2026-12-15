@@ -14,7 +14,7 @@ from docx import Document
 
 from .ai import minta_json
 from .docx_engine import _W_T, _replace_in_para_xml, ikuti_kapitalisasi, iter_all_paragraphs
-from .lembar_kerja import baca_sel, sel_ke_teks
+from .lembar_kerja import MAKS_KARAKTER_EXCEL, baca_sel, sel_ke_teks
 
 
 # =============================================================================
@@ -51,7 +51,7 @@ def daftar_paragraf(docx_bytes: bytes) -> dict[int, str]:
 
 def excel_ke_teks(xlsx_bytes: bytes) -> str:
     """Semua sheet Excel sebagai teks berlabel sel (mis. "B12: 312")."""
-    return sel_ke_teks(baca_sel(xlsx_bytes))
+    return sel_ke_teks(baca_sel(xlsx_bytes), MAKS_KARAKTER_EXCEL)
 
 
 # =============================================================================

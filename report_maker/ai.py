@@ -31,6 +31,16 @@ def minta_json(
     progres(n) dipanggil setiap ada potongan jawaban baru (n = jumlah karakter).
     RuntimeError bila permintaan ditolak atau jawabannya terpotong.
     """
+    try:
+        return _minta_json(client, system, konten, skema, effort, progres)
+    except anthropic.BadRequestError as e:
+        if "prompt is too long" in str(e):
+            raise RuntimeError("Dokumen terlalu besar untuk satu permintaan Claude (melebihi 1 juta token). "
+                               "Kurangi halaman PDF yang tidak perlu atau upload dokumen secara bertahap.") from e
+        raise
+
+
+def _minta_json(client, system, konten, skema, effort, progres) -> dict:
     with client.beta.messages.stream(
         model=MODEL_ANALISIS,
         max_tokens=64000,

@@ -18,6 +18,7 @@ import streamlit as st
 from halaman.komponen_frasa import frasa_aktif
 from report_maker import pekerjaan
 from report_maker.ai import get_client
+from report_maker.analisis import SumberTerlaluBesar, susun_sumber
 from report_maker.docx_engine import konteks_placeholder
 from report_maker.formulir import (
     DROPDOWN,
@@ -288,6 +289,32 @@ if ukuran > BATAS_MB:
              "Kurangi halaman yang tidak perlu (mis. lampiran foto).")
     st.stop()
 
+
+
+@st.cache_data(show_spinner="Memperkirakan ukuran dokumen…", max_entries=8)
+def _ukuran_sumber(sumber: list[tuple[str, bytes]]) -> tuple[list[tuple[str, int, str, bool]], str]:
+    """[(nama, perkiraan token, keterangan, dipangkas)], pesan galat bila terlalu besar."""
+    try:
+        siap = susun_sumber(sumber)
+    except SumberTerlaluBesar as e:
+        return [], str(e)
+    return [(r.nama, r.token, r.keterangan, r.token < r.token_asli) for r in siap.rincian], ""
+
+
+rincian_ukuran, galat_ukuran = _ukuran_sumber(sumber)
+if galat_ukuran:
+    st.error(galat_ukuran)
+    st.stop()
+if dipangkas := [r for r in rincian_ukuran if r[3]]:
+    st.warning(
+        "Lembar kerja terlalu besar untuk dikirim utuh ke Claude (batas 1 juta token per permintaan), jadi "
+        "dipangkas otomatis: " + ", ".join(f"**{n}**" for n, *_ in dipangkas) + ". Sheet kecil tetap utuh; "
+        "baris akhir sheet besar tidak dikirim. Agar lebih akurat, upload hanya sheet yang memuat data laporan "
+        "(mis. rekap, tanah, bangunan) atau hapus sheet proyeksi/rincian yang panjang."
+    )
+st.caption("Perkiraan ukuran: " + "; ".join(
+    f"{n} ± {t:,} token".replace(",", ".") + (f" ({k})" if k else "") for n, t, k, _ in rincian_ukuran))
+
 with st.expander("Pengaturan Claude", expanded=False):
     api_key = _api_key()
     teliti = st.toggle("Mode teliti (lebih lama, lebih akurat)", value=True)
@@ -350,6 +377,9 @@ if (p := pekerjaan.status(kunci)) is not None and p.status == "gagal" and kunci_
         pesan = "API key tidak valid atau sudah dicabut."
     elif "rate_limit" in pesan or "overloaded" in pesan:
         pesan = "Layanan Claude sedang sibuk. Tunggu sebentar lalu coba lagi."
+    elif "prompt is too long" in pesan or "terlalu besar" in pesan:
+        pesan = ("Dokumen terlalu besar untuk satu permintaan Claude (batas 1 juta token). Kurangi halaman PDF "
+                 "yang tidak perlu, atau upload hanya sheet lembar kerja yang memuat data laporan.")
     elif "credit balance" in pesan:
         pesan = "Saldo kredit API habis. Isi ulang di console.anthropic.com."
     st.error(f"Pengisian gagal: {pesan}")

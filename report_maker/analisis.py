@@ -125,6 +125,112 @@ def blok_sumber(nama: str, isi: bytes) -> tuple[dict, dict[str, str]]:
     raise ValueError(f"Jenis file tidak didukung: {nama}")
 
 
+# Perkiraan ukuran permintaan (batas konteks Claude 1 juta token, termasuk instruksi dan daftar isian).
+KARAKTER_PER_TOKEN = 3          # teks campuran Indonesia, angka, dan rujukan sel: perkiraan hati-hati
+TOKEN_PER_HALAMAN_PDF = 3000    # teks + gambar halaman
+TOKEN_PER_GAMBAR = 1600
+BATAS_TOKEN_SUMBER = 750_000    # sisanya untuk instruksi, daftar isian/template, dan selisih perkiraan
+MIN_TOKEN_EXCEL = 5_000         # paling sedikit per lembar kerja setelah dipangkas
+
+
+class SumberTerlaluBesar(ValueError):
+    """Dokumen sumber (selain lembar kerja Excel yang bisa dipangkas) melebihi batas satu permintaan."""
+
+
+@dataclass
+class RincianSumber:
+    nama: str
+    token: int                  # perkiraan token yang dikirim
+    token_asli: int             # perkiraan token sebelum dipangkas
+    keterangan: str = ""        # mis. "128 halaman", "dipangkas"
+
+
+@dataclass
+class SumberSiap:
+    konten: list[dict]
+    sel_per_file: dict[str, dict[str, str]]
+    rincian: list[RincianSumber]
+
+    @property
+    def dipangkas(self) -> list[RincianSumber]:
+        return [r for r in self.rincian if r.token < r.token_asli]
+
+    @property
+    def total_token(self) -> int:
+        return sum(r.token for r in self.rincian)
+
+
+def jumlah_halaman_pdf(isi: bytes) -> int:
+    try:
+        import pypdfium2
+        pdf = pypdfium2.PdfDocument(isi)
+        try:
+            return len(pdf)
+        finally:
+            pdf.close()
+    except Exception:
+        return max(1, len(isi) // 100_000)     # tak terbaca: kira-kira dari ukuran file
+
+
+def _token_teks(teks: str) -> int:
+    return len(teks) // KARAKTER_PER_TOKEN + 1
+
+
+def susun_sumber(sumber: list[tuple[str, bytes]], batas_token: int = BATAS_TOKEN_SUMBER,
+                 judul_gambar: bool = True) -> SumberSiap:
+    """
+    Blok konten Claude untuk semua sumber, dijaga di bawah batas_token: PDF, gambar, dan Word dikirim utuh;
+    lembar kerja Excel (yang bisa sangat besar) dipangkas per sheet bila perlu. Isi sel lengkap tetap
+    dipakai untuk cek ulang angka. SumberTerlaluBesar bila PDF/gambar/Word saja sudah melebihi batas.
+    """
+    blok: dict[str, list[dict]] = {}
+    rincian: dict[str, RincianSumber] = {}
+    sel_per_file: dict[str, dict[str, str]] = {}
+    for nama, isi in sumber:
+        ext = Path(nama).suffix.lower()
+        if ext == ".xlsx":
+            sel_per_file[nama] = baca_sel(isi)
+            t = _token_teks(sel_ke_teks(sel_per_file[nama]))
+            rincian[nama] = RincianSumber(nama, t, t, f"{len(sel_per_file[nama]):,} sel".replace(",", "."))
+            continue
+        b, _ = blok_sumber(nama, isi)
+        if b["type"] == "document":
+            hal = jumlah_halaman_pdf(isi)
+            t, ket = hal * TOKEN_PER_HALAMAN_PDF, f"{hal} halaman"
+        elif b["type"] == "image":
+            t, ket = TOKEN_PER_GAMBAR, "gambar"
+        else:
+            t, ket = _token_teks(b["text"]), ""
+        rincian[nama] = RincianSumber(nama, t, t, ket)
+        blok[nama] = ([{"type": "text", "text": f"# Foto dokumen: {nama}"}] if b["type"] == "image" and judul_gambar
+                      else []) + [b]
+
+    tetap = sum(r.token for n, r in rincian.items() if n not in sel_per_file)
+    sisa = batas_token - tetap
+    if sisa < MIN_TOKEN_EXCEL * len(sel_per_file) or (not sel_per_file and tetap > batas_token):
+        raise SumberTerlaluBesar(
+            f"Dokumen terlalu besar untuk satu permintaan Claude (perkiraan {tetap:,} token dari PDF/gambar/Word, "
+            f"batas ± {batas_token:,}). Kurangi halaman yang tidak perlu (mis. lampiran foto) atau upload "
+            "dokumen secara bertahap.".replace(",", "."))
+    # Lembar kerja: pembagian merata sisa anggaran (yang kecil utuh, yang besar dipangkas)
+    jatah = {n: rincian[n].token_asli for n in sel_per_file}
+    if sum(jatah.values()) > sisa:
+        antre, s = sorted(jatah, key=jatah.get), sisa
+        while antre:
+            n = antre.pop(0)
+            jatah[n] = min(jatah[n], s // (len(antre) + 1))
+            s -= jatah[n]
+    for nama in sel_per_file:
+        dipangkas = jatah[nama] < rincian[nama].token_asli
+        teks = sel_ke_teks(sel_per_file[nama], jatah[nama] * KARAKTER_PER_TOKEN if dipangkas else None)
+        blok[nama] = [{"type": "text", "text": f"# Lembar kerja: {nama}\n\n{teks}"}]
+        rincian[nama].token = _token_teks(teks)
+        if dipangkas:
+            rincian[nama].keterangan += ", dipangkas"
+    konten = [x for nama, _ in sumber for x in blok[nama]]
+    return SumberSiap(konten, sel_per_file, [rincian[n] for n, _ in sumber])
+
+
 # =============================================================================
 # Permintaan ke Claude
 # =============================================================================
@@ -266,13 +372,8 @@ def analisis_dokumen(
     Nilai kandidat dari lembar kerja diganti dengan isi sel aslinya bila
     lokasinya menunjuk satu sel.
     """
-    konten: list[dict] = []
-    sel_per_file: dict[str, dict[str, str]] = {}
-    for nama, isi in sumber:
-        blok, sel = blok_sumber(nama, isi)
-        konten.append(blok)
-        if sel:
-            sel_per_file[nama] = sel
+    siap = susun_sumber(sumber, judul_gambar=False)
+    konten, sel_per_file = siap.konten, siap.sel_per_file
     # Sumber jarang berubah antar-percobaan: cache agar analisis ulang lebih murah
     konten[-1]["cache_control"] = {"type": "ephemeral"}
 
