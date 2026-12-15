@@ -7,6 +7,7 @@ Pemetaan bisa disimpan sebagai JSON dan dipakai lagi untuk laporan berikutnya
 dengan format lembar kerja yang sama, tanpa memanggil AI.
 """
 import datetime
+import hashlib
 import json
 import numbers
 import re
@@ -43,11 +44,25 @@ def format_sel(nilai, number_format: str | None = "General") -> str:
     return format_nilai(nilai)
 
 
+_CACHE_SEL: dict[str, dict[str, str]] = {}     # lembar kerja besar (mis. mesin 10 MB) cukup dibaca sekali
+
+
 def baca_sel(xlsx_bytes: bytes) -> dict[str, str]:
     """
     {"Sheet!C5": teks} untuk semua sel berisi di semua sheet, berurutan.
-    Nilai rumus diambil dari hasil terakhir yang disimpan Excel.
+    Nilai rumus diambil dari hasil terakhir yang disimpan Excel. Hasil disimpan sementara (4 file terakhir).
     """
+    kunci = hashlib.sha256(xlsx_bytes).hexdigest()
+    if kunci in _CACHE_SEL:
+        return dict(_CACHE_SEL[kunci])
+    hasil = _baca_sel(xlsx_bytes)
+    _CACHE_SEL[kunci] = hasil
+    while len(_CACHE_SEL) > 4:
+        _CACHE_SEL.pop(next(iter(_CACHE_SEL)))
+    return dict(hasil)
+
+
+def _baca_sel(xlsx_bytes: bytes) -> dict[str, str]:
     wb = openpyxl.load_workbook(BytesIO(xlsx_bytes), data_only=True, read_only=True)
     hasil: dict[str, str] = {}
     try:
@@ -109,44 +124,142 @@ def baca_tabel_ulang(xlsx_bytes: bytes, awalan: set[str]) -> dict[str, str]:
 MAKS_KARAKTER_EXCEL = 2_000_000
 
 
+# Ringkasan sheet panjang (daftar mesin, proyeksi): baris awal & akhir, baris total, dan statistik per kolom
+KEPALA_RINGKAS = 30
+EKOR_RINGKAS = 10
+MAKS_BARIS_TOTAL = 200
+RINGKAS_DI_ATAS = 300_000   # karakter: sheet sepanjang ini selalu diringkas (hemat biaya; isinya daftar/proyeksi)
+_KATA_TOTAL = re.compile(r"\b(sub ?total|grand ?total|total|jumlah|rekap\w*|ringkasan|nilai pasar|nilai likuidasi|"
+                         r"summary|resume)\b", re.IGNORECASE)
+_TEKS_ANGKA = re.compile(r"^[-(]?(Rp\s*)?[\d.,]+\)?\s*%?$")
+
+
+def _angka_sel(teks: str) -> float | None:
+    if not _TEKS_ANGKA.match(teks.strip()):
+        return None
+    from .terbilang import parse_angka
+    return parse_angka(teks.strip().strip("()").replace("Rp", "").strip().rstrip("%").strip())
+
+
+def _rb(n: float) -> str:
+    """1234567.5 → '1.234.567,5'; bilangan bulat tanpa desimal."""
+    return format_ribuan(n, 0 if float(n).is_integer() else 2)
+
+
+def _kolom(koord: str) -> str:
+    return re.sub(r"\d", "", koord)
+
+
+def _statistik_kolom(baris: dict[int, list[tuple[str, str]]], nomor: list[int], label: dict[str, str]) -> list[str]:
+    """Satu baris per kolom: banyak isian, jumlah/min/maks (angka) atau nilai terbanyak (teks)."""
+    per_kolom: dict[str, list[str]] = {}
+    for n in nomor:
+        for koord, isi in baris[n]:
+            per_kolom.setdefault(_kolom(koord), []).append(isi)
+    hasil = []
+    for kol in sorted(per_kolom, key=lambda k: (len(k), k)):
+        nilai = per_kolom[kol]
+        angka = [x for v in nilai if (x := _angka_sel(v)) is not None]
+        nama = f"{kol} ({label[kol][:40]})" if kol in label else kol
+        if len(angka) >= max(1, len(nilai) // 2):
+            hasil.append(f"- Kolom {nama}: {_rb(len(nilai))} isian, {_rb(len(angka))} angka; jumlah {_rb(sum(angka))}; "
+                         f"min {_rb(min(angka))}; maks {_rb(max(angka))}")
+        else:
+            hitung: dict[str, int] = {}
+            for v in nilai:
+                hitung[v[:40]] = hitung.get(v[:40], 0) + 1
+            teratas = sorted(hitung.items(), key=lambda x: -x[1])[:5]
+            hasil.append(f"- Kolom {nama}: {_rb(len(nilai))} isian, {_rb(len(hitung))} nilai berbeda; terbanyak: "
+                         + "; ".join(f"“{v}” {_rb(c)}×" for v, c in teratas))
+    return hasil
+
+
+def _ringkas_sheet(baris: dict[int, list[tuple[str, str]]]) -> list[str] | None:
+    """
+    Sheet panjang → baris awal (judul kolom), baris total/jumlah, statistik kolom untuk baris yang diringkas
+    (dihitung aplikasi), lalu baris akhir. None bila sheet terlalu pendek untuk diringkas.
+    """
+    nomor = sorted(baris)
+    if len(nomor) <= KEPALA_RINGKAS + EKOR_RINGKAS + 10:
+        return None
+    kepala, ekor = nomor[:KEPALA_RINGKAS], nomor[-EKOR_RINGKAS:]
+    tengah = nomor[KEPALA_RINGKAS:-EKOR_RINGKAS]
+    total = [n for n in tengah if any(_KATA_TOTAL.search(isi) and _angka_sel(isi) is None for _, isi in baris[n])]
+    diringkas = [n for n in tengah if n not in set(total)]
+    # judul kolom: baris teks (≥ 3 sel, tanpa angka) terakhir sebelum baris data pertama (≥ 2 angka)
+    label: dict[str, str] = {}
+    for n in kepala:
+        angka = sum(_angka_sel(isi) is not None for _, isi in baris[n])
+        if angka >= 2:
+            break
+        if angka == 0 and len(baris[n]) >= 3:
+            label = {_kolom(k): isi for k, isi in baris[n]}
+    teks = lambda n: " | ".join(f"{k}: {v}" for k, v in baris[n])  # noqa: E731
+    hasil = [teks(n) for n in kepala]
+    hasil.append(f"[Diringkas aplikasi: {_rb(len(diringkas))} baris data antara baris {tengah[0]} dan {tengah[-1]} "
+                 "tidak dikirim satu per satu. Statistik kolom baris tersebut, dihitung aplikasi dari isi sel:]")
+    hasil += _statistik_kolom(baris, diringkas, label)
+    if total:
+        hasil.append("[Baris total/jumlah/rekap di bagian yang diringkas:]")
+        hasil += [teks(n) for n in total[:MAKS_BARIS_TOTAL]]
+        if len(total) > MAKS_BARIS_TOTAL:
+            hasil.append(f"[… {len(total) - MAKS_BARIS_TOTAL} baris total lain tidak dikirim]")
+    hasil.append("[Baris akhir sheet:]")
+    hasil += [teks(n) for n in ekor]
+    return hasil
+
+
 def sel_ke_teks(sel: dict[str, str], maks_karakter: int | None = None) -> str:
     """
     Sel dikelompokkan per sheet dan baris: '## Sheet: X\nA1: Luas | B1: 312'.
-    maks_karakter: bila teks lebih panjang, sheet kecil dikirim utuh dan sheet besar dipotong per baris
-    (dengan catatan berapa baris yang tidak dikirim), agar muat batas permintaan Claude.
+    Dengan maks_karakter (teks untuk Claude): sheet sangat panjang (daftar mesin, proyeksi) diringkas — baris awal &
+    akhir, baris total/jumlah, dan statistik tiap kolom (jumlah, min, maks, nilai terbanyak) dihitung aplikasi.
+    Bila total masih melebihi maks_karakter, sheet kecil tetap utuh, sheet besar diringkas, lalu dipotong di akhir.
     """
-    per_sheet: dict[str, dict[int, list[str]]] = {}
+    per_sheet: dict[str, dict[int, list[tuple[str, str]]]] = {}
     for ref, teks in sel.items():
         sheet, koord = ref.rsplit("!", 1)
         baris = int(re.sub(r"\D", "", koord))
-        isi = teks.replace("\n", " / ")
-        per_sheet.setdefault(sheet, {}).setdefault(baris, []).append(f"{koord}: {isi}")
-    sheet_baris = {sheet: [" | ".join(r) for r in baris.values()] for sheet, baris in per_sheet.items()}
-    panjang = {sh: sum(len(b) + 1 for b in bs) + len(sh) + 12 for sh, bs in sheet_baris.items()}
-    jatah = {sh: n for sh, n in panjang.items()}
-    if maks_karakter is not None and sum(panjang.values()) > maks_karakter:
-        # pembagian merata: sheet yang lebih kecil dari bagiannya dikirim utuh, sisanya dibagi ke sheet besar
-        sisa, antre = maks_karakter, sorted(panjang, key=panjang.get)
+        per_sheet.setdefault(sheet, {}).setdefault(baris, []).append((koord, teks.replace("\n", " / ")))
+    # isi[sh] = (judul, baris teks)
+    isi = {sh: (f"## Sheet: {sh}", [" | ".join(f"{k}: {v}" for k, v in r) for r in baris.values()])
+           for sh, baris in per_sheet.items()}
+
+    def panjang(sh: str) -> int:
+        judul, bs = isi[sh]
+        return len(judul) + 1 + sum(len(b) + 1 for b in bs)
+
+    def ringkas(sh: str) -> None:
+        judul, bs = isi[sh]
+        if "(diringkas" not in judul and (r := _ringkas_sheet(per_sheet[sh])):
+            isi[sh] = (f"{judul} (diringkas, {_rb(len(bs))} baris)", r)
+
+    if maks_karakter is None:
+        return "\n\n".join(j + "\n" + "\n".join(bs) for j, bs in isi.values())
+    for sh in isi:
+        if panjang(sh) > RINGKAS_DI_ATAS:
+            ringkas(sh)
+    if sum(panjang(sh) for sh in isi) > maks_karakter:
+        # pembagian merata: sheet yang lebih kecil dari bagiannya utuh, sisanya dibagi ke sheet besar
+        sisa, antre = maks_karakter, sorted(isi, key=panjang)
         while antre:
-            bagian = sisa // len(antre)
             sh = antre.pop(0)
-            jatah[sh] = min(panjang[sh], max(bagian, 0))
-            sisa -= jatah[sh]
-    bagian_teks = []
-    for sh, bs in sheet_baris.items():
-        if jatah[sh] >= panjang[sh]:
-            bagian_teks.append(f"## Sheet: {sh}\n" + "\n".join(bs))
-            continue
-        ambil, n = [], len(sh) + 12
-        for b in bs:
-            if n + len(b) + 1 > jatah[sh]:
-                break
-            ambil.append(b)
-            n += len(b) + 1
-        sisa_baris = len(bs) - len(ambil)
-        bagian_teks.append(f"## Sheet: {sh}\n" + "\n".join(ambil) + f"\n… ({sisa_baris} baris berikutnya di sheet "
-                           "ini tidak dikirim karena lembar kerja terlalu besar)")
-    return "\n\n".join(bagian_teks)
+            jatah = max(sisa // (len(antre) + 1), 0)
+            if panjang(sh) > jatah:
+                ringkas(sh)
+            if panjang(sh) > jatah:
+                judul, bs = isi[sh]
+                ambil, n = [], len(judul) + 1
+                for b in bs:
+                    if n + len(b) + 1 > jatah - 120:
+                        break
+                    ambil.append(b)
+                    n += len(b) + 1
+                ambil.append(f"… ({_rb(len(bs) - len(ambil))} baris berikutnya tidak dikirim karena lembar kerja "
+                             "terlalu besar)")
+                isi[sh] = (judul, ambil)
+            sisa -= panjang(sh)
+    return "\n\n".join(j + "\n" + "\n".join(bs) for j, bs in isi.values())
 
 
 # =============================================================================

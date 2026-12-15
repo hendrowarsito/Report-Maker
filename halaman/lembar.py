@@ -283,9 +283,10 @@ sumber = [(f.name, f.getvalue()) for f in [*(proposal or []), *(lk or []), *(dat
 if not sumber:
     st.stop()
 
-ukuran = sum(len(isi) for _, isi in sumber) / 1e6
+# Excel tidak dikirim mentah (dibaca jadi teks, diringkas bila besar): hanya PDF/gambar/Word yang dihitung
+ukuran = sum(len(isi) for nama, isi in sumber if not nama.lower().endswith(".xlsx")) / 1e6
 if ukuran > BATAS_MB:
-    st.error(f"Total dokumen {ukuran:.1f} MB — batas satu permintaan {BATAS_MB} MB. "
+    st.error(f"Total dokumen PDF/gambar/Word {ukuran:.1f} MB — batas satu permintaan {BATAS_MB} MB. "
              "Kurangi halaman yang tidak perlu (mis. lampiran foto).")
     st.stop()
 
@@ -305,12 +306,13 @@ rincian_ukuran, galat_ukuran = _ukuran_sumber(sumber)
 if galat_ukuran:
     st.error(galat_ukuran)
     st.stop()
-if dipangkas := [r for r in rincian_ukuran if r[3]]:
-    st.warning(
-        "Lembar kerja terlalu besar untuk dikirim utuh ke Claude (batas 1 juta token per permintaan), jadi "
-        "dipangkas otomatis: " + ", ".join(f"**{n}**" for n, *_ in dipangkas) + ". Sheet kecil tetap utuh; "
-        "baris akhir sheet besar tidak dikirim. Agar lebih akurat, upload hanya sheet yang memuat data laporan "
-        "(mis. rekap, tanah, bangunan) atau hapus sheet proyeksi/rincian yang panjang."
+if diringkas := [r for r in rincian_ukuran if r[3]]:
+    st.info(
+        "Lembar kerja besar diringkas otomatis sebelum dikirim ke Claude: " + ", ".join(f"**{n}**" for n, *_ in
+        diringkas) + ". Sheet pendek (rekap, tanah, bangunan) dikirim utuh. Sheet panjang (daftar mesin, proyeksi) "
+        "dikirim sebagai judul kolom, baris awal & akhir, semua baris total/jumlah/subtotal, dan statistik tiap "
+        "kolom (jumlah, min, maks, nilai terbanyak) yang dihitung aplikasi dari semua baris. Angka yang dikutip "
+        "dari sel tetap dicek ulang terhadap isi sel aslinya."
     )
 st.caption("Perkiraan ukuran: " + "; ".join(
     f"{n} ± {t:,} token".replace(",", ".") + (f" ({k})" if k else "") for n, t, k, _ in rincian_ukuran))

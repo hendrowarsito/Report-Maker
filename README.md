@@ -683,6 +683,17 @@ Halaman ini dipakai sebelum Mode placeholder.
    yang diambil dari satu sel lembar kerja dicek ulang terhadap isi sel itu;
    bila berbeda, isi sel yang dipakai.
 
+   **Lembar kerja besar** (mis. lembar kerja mesin sampai 10 MB, puluhan ribu
+   baris) tidak dikirim mentah. Sheet pendek (rekap, tanah, bangunan) dikirim
+   utuh; sheet panjang (daftar mesin, proyeksi) diringkas: judul kolom, 30
+   baris awal, 10 baris akhir, semua baris total/jumlah/subtotal/rekap, dan
+   statistik tiap kolom untuk baris lainnya (banyak isian, jumlah, min, maks,
+   nilai terbanyak — mis. kondisi "Baik" 35.017×), dihitung aplikasi dari semua
+   sel. Satu permintaan dijaga di bawah batas Claude (1 juta token); halaman
+   menampilkan perkiraan ukuran tiap file. Batas 30 MB hanya untuk
+   PDF/gambar/Word. Agar hasil paling tepat, pastikan nilai akhir (total nilai
+   pasar/likuidasi per kelompok) ada di sheet rekap atau di baris total.
+
    Hasilnya ditampilkan dalam tabel yang bisa dikoreksi, dengan filter *Perlu
    dicek* (keyakinan sedang/rendah, ada catatan, atau isian wajib yang belum
    ditemukan). Setelah itu, pilih salah satu:

@@ -226,7 +226,7 @@ def susun_sumber(sumber: list[tuple[str, bytes]], batas_token: int = BATAS_TOKEN
         blok[nama] = [{"type": "text", "text": f"# Lembar kerja: {nama}\n\n{teks}"}]
         rincian[nama].token = _token_teks(teks)
         if dipangkas:
-            rincian[nama].keterangan += ", dipangkas"
+            rincian[nama].keterangan += ", diringkas"
     konten = [x for nama, _ in sumber for x in blok[nama]]
     return SumberSiap(konten, sel_per_file, [rincian[n] for n, _ in sumber])
 
